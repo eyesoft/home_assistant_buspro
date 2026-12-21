@@ -78,8 +78,9 @@ class BusproLight(LightEntity):
         self._device = device
         self._running_time = running_time
         self._dimmable = dimmable
-        self._attr_color_mode = ColorMode.BRIGHTNESS
-        self._attr_supported_color_modes = {ColorMode.BRIGHTNESS}
+        color_mode = ColorMode.BRIGHTNESS if dimmable else ColorMode.ONOFF
+        self._attr_color_mode = color_mode
+        self._attr_supported_color_modes = {color_mode}
         self.async_register_callbacks()
 
     @callback
@@ -111,6 +112,8 @@ class BusproLight(LightEntity):
     @property
     def brightness(self):
         """Return the brightness of the light."""
+        if not self._dimmable:
+            return None
         brightness = self._device.current_brightness / 100 * 255
         return brightness
 
@@ -121,6 +124,10 @@ class BusproLight(LightEntity):
 
     async def async_turn_on(self, **kwargs):
         """Instruct the light to turn on."""
+        if not self._dimmable:
+            await self._device.set_on(self._running_time)
+            return
+
         brightness = int(kwargs.get(ATTR_BRIGHTNESS, 255) / 255 * 100)
 
         if not self.is_on and self._device.previous_brightness is not None and brightness == 100:
