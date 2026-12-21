@@ -1,17 +1,26 @@
-import traceback
+import logging
 from struct import *
 
-from .enums import DeviceType
+from .enums import DeviceType, OperateCode
 from .generics import Generics
 from ..core.telegram import Telegram
 from ..devices.control import *
+
+_LOGGER = logging.getLogger(__name__)
+
+# Fixed part of a packet: 16 header bytes, length byte, 8 bytes up to and including target id, 2 byte CRC.
+_MIN_PACKET_LENGTH = 27
 
 
 class TelegramHelper:
 
     def build_telegram_from_udp_data(self, data, address):
         if not data:
-            print("build_telegram_from_udp_data: not data")
+            _LOGGER.debug("build_telegram_from_udp_data: no data")
+            return None
+
+        if len(data) < _MIN_PACKET_LENGTH:
+            _LOGGER.debug("Ignoring too short packet (%d bytes) from %s", len(data), address)
             return None
 
         try:
@@ -49,12 +58,12 @@ class TelegramHelper:
 
             crc_check_pass = self._check_crc(telegram)
             if not crc_check_pass:
-                print("crc check failed")
+                _LOGGER.debug("CRC check failed for packet from %s", address)
                 return None
 
             return telegram
-        except Exception as e:
-            print("error building telegram: {}".format(traceback.format_exc()))
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("Error building telegram from packet from %s", address)
             return None
 
     @staticmethod
@@ -111,7 +120,12 @@ class TelegramHelper:
         #    send_buf.append(0)
         #    # send_buf.append(b'\x00\x00')
 
-        operate_code_hex = telegram.operate_code.value
+        operate_code = telegram.operate_code
+        if isinstance(operate_code, OperateCode):
+            operate_code_hex = operate_code.value
+        else:
+            # Raw operate code, e.g. [4, 78] from the send_message service.
+            operate_code_hex = bytes(operate_code)
         send_buf.append(operate_code_hex[0])
         send_buf.append(operate_code_hex[1])
 

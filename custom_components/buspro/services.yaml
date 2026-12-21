@@ -1,1 +1,54 @@
+send_message:
+  fields:
+    address:
+      required: true
+      example: "[1, 74]"
+      selector:
+        object:
+    operate_code:
+      required: true
+      example: "[4, 78]"
+      selector:
+        object:
+    payload:
+      required: true
+      example: "[1, 100, 0, 3]"
+      selector:
+        object:
 
+activate_scene:
+  fields:
+    address:
+      required: true
+      example: "[1, 74]"
+      selector:
+        object:
+    scene_address:
+      required: true
+      example: "[3, 5]"
+      selector:
+        object:
+
+set_universal_switch:
+  fields:
+    address:
+      required: true
+      example: "[1, 74]"
+      selector:
+        object:
+    switch_number:
+      required: true
+      example: 100
+      selector:
+        number:
+          min: 0
+          max: 255
+          mode: box
+    status:
+      required: true
+      example: 1
+      selector:
+        number:
+          min: 0
+          max: 255
+          mode: box

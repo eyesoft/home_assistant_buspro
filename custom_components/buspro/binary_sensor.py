@@ -1,30 +1,25 @@
-"""
-This component provides binary sensor support for Buspro.
-
-For more details about this platform, please refer to the documentation at
-https://home-assistant.io/components/...
-"""
+"""Binary sensor support for HDL Buspro."""
 
 import logging
 
 import homeassistant.helpers.config_validation as cv
 import voluptuous as vol
 from homeassistant.components.binary_sensor import (
-    PLATFORM_SCHEMA, 
+    PLATFORM_SCHEMA,
+    BinarySensorDeviceClass,
     BinarySensorEntity,
 )
 from homeassistant.const import (
-    CONF_NAME, 
-    CONF_DEVICES, 
-    CONF_ADDRESS, 
-    CONF_TYPE, 
-    CONF_DEVICE_CLASS, 
+    CONF_ADDRESS,
+    CONF_DEVICE_CLASS,
+    CONF_DEVICES,
+    CONF_NAME,
     CONF_SCAN_INTERVAL,
+    CONF_TYPE,
 )
-from homeassistant.core import callback
 
-from datetime import timedelta
-from ..buspro import DATA_BUSPRO
+from .entity import BusproEntity, get_module
+from .pybuspro.devices import Sensor
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -61,124 +56,88 @@ PLATFORM_SCHEMA = PLATFORM_SCHEMA.extend({
 })
 
 
-# noinspection PyUnusedLocal
-async def async_setup_platform(hass, config, async_add_entites, discovery_info=None):
-    """Set up Buspro switch devices."""
-    # noinspection PyUnresolvedReferences
-    from .pybuspro.devices import Sensor
+def _parse_device_class(value, name):
+    """Return a valid BinarySensorDeviceClass or None. The old default "None" is treated as unset."""
+    if value is None or str(value).lower() == "none":
+        return None
+    try:
+        return BinarySensorDeviceClass(value)
+    except ValueError:
+        _LOGGER.warning("Ignoring unknown device class '%s' for binary sensor '%s'", value, name)
+        return None
 
-    hdl = hass.data[DATA_BUSPRO].hdl
+
+# noinspection PyUnusedLocal
+async def async_setup_platform(hass, config, async_add_entities, discovery_info=None):
+    """Set up Buspro binary sensor devices."""
+    module = get_module(hass)
+    if module is None:
+        return
+
+    hdl = module.hdl
     devices = []
+    used_identifiers = set()
 
     for device_config in config[CONF_DEVICES]:
         address = device_config[CONF_ADDRESS]
         name = device_config[CONF_NAME]
         sensor_type = device_config[CONF_TYPE]
-        device_class = device_config[CONF_DEVICE_CLASS]
+        device_class = _parse_device_class(device_config[CONF_DEVICE_CLASS], name)
         universal_switch_number = None
         channel_number = None
         switch_number = None
 
-        scan_interval = device_config[CONF_SCAN_INTERVAL]
-        interval = 0
-        if scan_interval is not None:
-            interval = int(scan_interval)
-            
-        if interval > 0:
-            SCAN_INTERVAL = timedelta(seconds=interval)
-            
+        # Seconds between polls. 0 = no polling, rely on what the device sends by itself.
+        try:
+            interval = int(float(device_config[CONF_SCAN_INTERVAL] or 0))
+        except ValueError:
+            interval = 0
+
         address2 = address.split('.')
         device_address = (int(address2[0]), int(address2[1]))
 
         if sensor_type == CONF_UNIVERSAL_SWITCH:
             universal_switch_number = int(address2[2])
-            _LOGGER.debug("Adding binary sensor '{}' with address {}, universal_switch_number {}, sensor type '{}' "
-                            "and device class '{}'".format(name, device_address, universal_switch_number, sensor_type,
-                            device_class))
         elif sensor_type == CONF_SINGLE_CHANNEL:
             channel_number = int(address2[2])
-            _LOGGER.debug("Adding binary sensor '{}' with address {}, channel_number {}, sensor type '{}' and "
-                            "device class '{}'".format(name, device_address, channel_number, sensor_type, device_class))
         elif sensor_type == CONF_DRY_CONTACT:
             switch_number = int(address2[2])
-            _LOGGER.debug("Adding binary sensor '{}' with address {}, switch_number '{}' and "
-                            "device class '{}'".format(name, device_address, switch_number, device_class))
-        else:
-            _LOGGER.debug("Adding binary sensor '{}' with address {}, sensor type '{}' and device class '{}'".
-                            format(name, device_address, sensor_type, device_class))
+
+        _LOGGER.debug("Adding binary sensor '%s' with address %s, sensor type '%s' and device class '%s'",
+                      name, device_address, sensor_type, device_class)
 
         sensor = Sensor(hdl, device_address, universal_switch_number=universal_switch_number,
                         channel_number=channel_number, switch_number=switch_number, name=name)
 
-        devices.append(BusproBinarySensor(hass, sensor, sensor_type, device_class, interval))
+        # motion, dry_contact_1 and dry_contact_2 on the same device share the same identifier, and
+        # Home Assistant only accepts the first one. The first keeps its old unique id (so existing entities
+        # are unchanged); the others get the sensor type appended.
+        unique_id = sensor.device_identifier
+        if unique_id in used_identifiers:
+            unique_id = f"{unique_id}-{sensor_type}"
+        used_identifiers.add(sensor.device_identifier)
 
-    async_add_entites(devices)
+        devices.append(BusproBinarySensor(hass, sensor, sensor_type, device_class, interval, unique_id))
+
+    async_add_entities(devices)
 
 
 # noinspection PyAbstractClass
-class BusproBinarySensor(BinarySensorEntity):
-    """Representation of a Buspro switch."""
+class BusproBinarySensor(BusproEntity, BinarySensorEntity):
+    """Representation of a Buspro binary sensor."""
 
-    def __init__(self, hass, device, sensor_type, device_class, scan_interval):
-        self._hass = hass
-        self._device = device
-        self._device_class = device_class
+    def __init__(self, hass, device, sensor_type, device_class, scan_interval, unique_id):
+        super().__init__(hass, device, scan_interval)
         self._sensor_type = sensor_type
-        
-        self._should_poll = False
-        if scan_interval > 0:
-            self._should_poll = True
-
-        self.async_register_callbacks()
-
-    @callback
-    def async_register_callbacks(self):
-        """Register callbacks to update hass after device was changed."""
-
-        # noinspection PyUnusedLocal
-        async def after_update_callback(device):
-            """Call after device was updated."""
-            self.async_write_ha_state()
-
-        self._device.register_device_updated_cb(after_update_callback)
-
-    @property
-    def should_poll(self):
-        """No polling needed within Buspro."""
-        return self._should_poll
-
-    async def async_update(self):
-        if self._sensor_type == CONF_UNIVERSAL_SWITCH:
-            await self._device.read_sensor_status()
-
-    @property
-    def name(self):
-        """Return the display name of this light."""
-        return self._device.name
-
-    @property
-    def available(self):
-        """Return True if entity is available."""
-        return self._hass.data[DATA_BUSPRO].connected
-
-    @property
-    def device_class(self):
-        """Return the class of this sensor."""
-        return self._device_class
-
-    @property
-    def unique_id(self):
-        """Return the unique id."""
-        return self._device.device_identifier
+        self._attr_device_class = device_class
+        self._attr_unique_id = unique_id
 
     @property
     def is_on(self):
         """Return true if the binary sensor is on."""
         if self._sensor_type == CONF_MOTION:
-            # _LOGGER.info("----> {}".format(self._device.movement))
             return self._device.movement
         if self._sensor_type == CONF_DRY_CONTACT_1:
-            # _LOGGER.info("----> {}".format(self._device.dry_contact_1_is_on))
             return self._device.dry_contact_1_is_on
         if self._sensor_type == CONF_DRY_CONTACT_2:
             return self._device.dry_contact_2_is_on
@@ -188,3 +147,4 @@ class BusproBinarySensor(BinarySensorEntity):
             return self._device.single_channel_is_on
         if self._sensor_type == CONF_DRY_CONTACT:
             return self._device.switch_status
+        return None

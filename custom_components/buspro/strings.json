@@ -8,10 +8,72 @@
           "host": "Host IP address",
           "port": "Port number"
         }
+      },
+      "reconfigure": {
+        "title": "Buspro gateway configuration",
+        "description": "Change IP address and port number of the gateway.",
+        "data": {
+          "host": "Host IP address",
+          "port": "Port number"
+        }
       }
     },
-    "error": {
-      "unknown": "An error occured."
+    "abort": {
+      "already_configured": "This gateway is already configured.",
+      "single_instance_allowed": "Only one Buspro gateway can be configured.",
+      "reconfigure_successful": "The gateway settings were updated."
+    }
+  },
+  "services": {
+    "send_message": {
+      "name": "Send message",
+      "description": "Sends an arbitrary telegram to a Buspro device.",
+      "fields": {
+        "address": {
+          "name": "Address",
+          "description": "Target device as [subnet ID, device ID]."
+        },
+        "operate_code": {
+          "name": "Operate code",
+          "description": "Operate code as two bytes, for example [4, 78]."
+        },
+        "payload": {
+          "name": "Payload",
+          "description": "List of payload bytes."
+        }
+      }
+    },
+    "activate_scene": {
+      "name": "Activate scene",
+      "description": "Activates a scene on a Buspro device.",
+      "fields": {
+        "address": {
+          "name": "Address",
+          "description": "Target device as [subnet ID, device ID]."
+        },
+        "scene_address": {
+          "name": "Scene address",
+          "description": "Scene as [area number, scene number]."
+        }
+      }
+    },
+    "set_universal_switch": {
+      "name": "Set universal switch",
+      "description": "Turns a universal switch on or off.",
+      "fields": {
+        "address": {
+          "name": "Address",
+          "description": "Target device as [subnet ID, device ID]."
+        },
+        "switch_number": {
+          "name": "Switch number",
+          "description": "Number of the universal switch."
+        },
+        "status": {
+          "name": "Status",
+          "description": "1 turns the switch on, any other value turns it off."
+        }
+      }
     }
   }
 }

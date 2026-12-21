@@ -16,24 +16,22 @@ class UDPClient:
 
         def datagram_received(self, data, address):
             if self.data_received_callback is not None:
-                self.data_received_callback(data, address)
+                try:
+                    self.data_received_callback(data, address)
+                except Exception:  # noqa: BLE001
+                    self.buspro.logger.exception("Error while handling datagram from %s", address)
 
         def error_received(self, exc):
             self.buspro.logger.warning('Error received: %s', exc)
-            pass
 
         def connection_lost(self, exc):
             self.buspro.logger.info('closing transport %s', exc)
-            pass
 
     def __init__(self, buspro, gateway_address_send_receive, callback):
         self.buspro = buspro
         self._gateway_address_send, self._gateway_address_receive = gateway_address_send_receive
         self.callback = callback
         self.transport = None
-
-    # def register_callback(self, callback):
-    #     self.callback = callback
 
     def _data_received_callback(self, data, address):
         self.callback(data, address)
@@ -71,6 +69,7 @@ class UDPClient:
     async def stop(self):
         if self.transport is not None:
             self.transport.close()
+            self.transport = None
 
     async def send_message(self, message):
         if self.transport is not None:

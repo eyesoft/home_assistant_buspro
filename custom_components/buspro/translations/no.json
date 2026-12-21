@@ -8,10 +8,72 @@
           "host": "IP-adresse",
           "port": "Portnummer"
         }
+      },
+      "reconfigure": {
+        "title": "Buspro gateway konfigurasjon",
+        "description": "Endre IP-adresse og portnummer til gateway.",
+        "data": {
+          "host": "IP-adresse",
+          "port": "Portnummer"
+        }
       }
     },
-    "error": {
-      "unknown": "En feil oppstod."
+    "abort": {
+      "already_configured": "Denne gatewayen er allerede konfigurert.",
+      "single_instance_allowed": "Bare én Buspro-gateway kan konfigureres.",
+      "reconfigure_successful": "Gateway-innstillingene er oppdatert."
+    }
+  },
+  "services": {
+    "send_message": {
+      "name": "Send melding",
+      "description": "Sender et vilkårlig telegram til en Buspro-enhet.",
+      "fields": {
+        "address": {
+          "name": "Adresse",
+          "description": "Mottaker som [subnet-ID, enhets-ID]."
+        },
+        "operate_code": {
+          "name": "Operate code",
+          "description": "Operate code som to byte, for eksempel [4, 78]."
+        },
+        "payload": {
+          "name": "Payload",
+          "description": "Liste med payload-byte."
+        }
+      }
+    },
+    "activate_scene": {
+      "name": "Aktiver scene",
+      "description": "Aktiverer en scene på en Buspro-enhet.",
+      "fields": {
+        "address": {
+          "name": "Adresse",
+          "description": "Mottaker som [subnet-ID, enhets-ID]."
+        },
+        "scene_address": {
+          "name": "Sceneadresse",
+          "description": "Scene som [områdenummer, scenenummer]."
+        }
+      }
+    },
+    "set_universal_switch": {
+      "name": "Sett universalbryter",
+      "description": "Slår en universalbryter av eller på.",
+      "fields": {
+        "address": {
+          "name": "Adresse",
+          "description": "Mottaker som [subnet-ID, enhets-ID]."
+        },
+        "switch_number": {
+          "name": "Bryternummer",
+          "description": "Nummer på universalbryteren."
+        },
+        "status": {
+          "name": "Status",
+          "description": "1 slår bryteren på, alle andre verdier slår den av."
+        }
+      }
     }
   }
 }
