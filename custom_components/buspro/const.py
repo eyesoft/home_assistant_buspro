@@ -27,3 +27,7 @@ SERVICE_BUSPRO_ATTR_STATUS = "status"
 # as {platform: [entity config, ...]}.
 CONF_ENTITIES = "entities"
 ISSUE_YAML_MIGRATED = "yaml_migrated"
+
+# Entities added in the user interface (Settings > Devices & services > Buspro > Configure). Same layout as
+# CONF_ENTITIES. They are kept apart so that the YAML import, which replaces CONF_ENTITIES, never removes them.
+CONF_UI_ENTITIES = "ui_entities"

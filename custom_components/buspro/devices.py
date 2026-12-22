@@ -19,7 +19,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.device_registry import DeviceInfo
 
-from .const import CONF_ENTITIES, DOMAIN, ISSUE_YAML_MIGRATED
+from .const import CONF_ENTITIES, CONF_UI_ENTITIES, DOMAIN, ISSUE_YAML_MIGRATED
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -70,7 +70,7 @@ def gateway_identifier(entry: ConfigEntry) -> tuple[str, str]:
 def build_device_info(hass: HomeAssistant, entry: ConfigEntry, address: str) -> DeviceInfo:
     """Return the device info for an entity address."""
     key = address_key(address)
-    names = device_names(entry.options.get(CONF_ENTITIES, {}))
+    names = device_names(all_entities(entry))
     info = DeviceInfo(
         identifiers={(DOMAIN, key)},
         name=names.get(key, f"Buspro {key}"),
@@ -91,9 +91,17 @@ def build_device_info(hass: HomeAssistant, entry: ConfigEntry, address: str) -> 
     return info
 
 
+def all_entities(entry: ConfigEntry) -> dict[str, list[dict[str, Any]]]:
+    """Return the entities imported from YAML together with the ones added in the user interface."""
+    imported = entry.options.get(CONF_ENTITIES, {})
+    added = entry.options.get(CONF_UI_ENTITIES, {})
+    return {platform: [*imported.get(platform, []), *added.get(platform, [])]
+            for platform in {*imported, *added}}
+
+
 def entity_items(entry: ConfigEntry, platform: str) -> list[dict[str, Any]]:
     """Return the entity configuration stored for a platform."""
-    return entry.options.get(CONF_ENTITIES, {}).get(platform, [])
+    return all_entities(entry).get(platform, [])
 
 
 @callback

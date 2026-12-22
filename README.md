@@ -22,6 +22,12 @@ The entities in your `configuration.yaml` are imported into the integration the 
 - A device is named after the words its entity names have in common ("Stue taklys" and "Stue vegg" give "Stue (1.89)"), otherwise "Buspro 1.89". Rename it in Home Assistant if you like; the name you set is kept.
 - A `buspro:` block with `host` and `port` in `configuration.yaml` is imported as the gateway if no gateway has been added in the UI.
 
+### Adding entities in the user interface
+
+Go to Settings > Devices & services > Buspro > Configure, choose *Add entity* and pick the type (light, switch, binary sensor, sensor or floor heating). Enter the address and a name; the entity is attached to the device for its `subnet.device`, which is created if it does not exist. *Remove entity* removes entities that were added this way (a removed entity stays as unavailable in Home Assistant until you delete it there).
+
+Entities added in the user interface are kept apart from the YAML import, so they are never replaced by it. Entities that come from YAML can only be changed in the YAML.
+
 ## Configuration
 
 #### Light platform

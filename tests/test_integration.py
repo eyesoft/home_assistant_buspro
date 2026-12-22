@@ -221,3 +221,90 @@ async def test_yaml_gateway_and_yaml_platforms_together(hass, sent):
     assert hass.states.get("light.stue") is not None
     entry = hass.config_entries.async_entries(DOMAIN)[0]
     assert dr.async_get(hass).async_get_device_by_identifier((DOMAIN, "1.89"), entry.entry_id) is not None
+
+
+async def _open_add_form(hass, entry, step):
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] == "menu"
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "add_entity"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": step})
+    assert result["type"] == "form" and result["step_id"] == step
+    return result
+
+
+async def test_entity_added_in_ui_joins_the_device_of_its_module(hass, sent):
+    entry = await setup_yaml(hass, {"light": [{"platform": DOMAIN, "devices": {"1.89.1": {"name": "Stue tak"}}}]})
+
+    form = await _open_add_form(hass, entry, "add_light")
+    result = await hass.config_entries.options.async_configure(
+        form["flow_id"], {"address": "1.89.2", "name": "Stue vegg", "dimmable": True, "running_time": 0})
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+
+    assert entry.options["ui_entities"]["light"][0]["address"] == "1.89.2"
+    assert entry.options["entities"]["light"][0]["address"] == "1.89.1"
+    assert hass.states.get("light.stue_vegg") is not None
+    devices = dr.async_get(hass)
+    stue = devices.async_get_device_by_identifier((DOMAIN, "1.89"), entry.entry_id)
+    ents = er.async_get(hass)
+    assert {e.entity_id for e in er.async_entries_for_device(ents, stue.id)} == {"light.stue_tak", "light.stue_vegg"}
+
+    # It is still there after a restart without the YAML.
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("light.stue_vegg") is not None
+
+
+async def test_add_entity_validates_the_address(hass, sent):
+    entry = add_entry(hass, {"ui_entities": {"switch": [{"address": "1.5.1", "name": "Pumpe"}]}})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    form = await _open_add_form(hass, entry, "add_switch")
+    result = await hass.config_entries.options.async_configure(form["flow_id"], {"address": "1.5", "name": "X"})
+    assert result["errors"] == {"address": "invalid_address_channel"}
+    result = await hass.config_entries.options.async_configure(form["flow_id"], {"address": "1.300.1", "name": "X"})
+    assert result["errors"] == {"address": "invalid_address_channel"}
+    result = await hass.config_entries.options.async_configure(form["flow_id"], {"address": "1.5.1", "name": "Y"})
+    assert result["errors"] == {"address": "already_exists"}
+
+
+async def test_add_sensor_and_climate_with_module_address(hass, sent):
+    entry = add_entry(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    form = await _open_add_form(hass, entry, "add_sensor")
+    result = await hass.config_entries.options.async_configure(
+        form["flow_id"], {"address": "1.74", "name": "Gang temp", "type": "temperature"})
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+
+    form = await _open_add_form(hass, entry, "add_climate")
+    result = await hass.config_entries.options.async_configure(
+        form["flow_id"], {"address": "1.74", "name": "Gang gulvvarme", "preset_modes": ["home"]})
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+
+    assert hass.states.get("sensor.gang_temp") is not None
+    assert hass.states.get("climate.gang_gulvvarme") is not None
+    stue = dr.async_get(hass).async_get_device_by_identifier((DOMAIN, "1.74"), entry.entry_id)
+    assert len(er.async_entries_for_device(er.async_get(hass), stue.id)) == 2
+
+
+async def test_entities_added_in_ui_can_be_removed(hass, sent):
+    entry = add_entry(hass, {"ui_entities": {"switch": [
+        {"address": "1.5.1", "name": "Pumpe"}, {"address": "1.5.2", "name": "Vifte"}]}})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("switch.pumpe") is not None
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "remove_entity"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"entities": ["switch:0"]})
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+
+    assert [i["name"] for i in entry.options["ui_entities"]["switch"]] == ["Vifte"]
+    assert hass.states.get("switch.vifte") is not None
+    assert hass.states.get("switch.pumpe") is None or hass.states.get("switch.pumpe").state == "unavailable"
