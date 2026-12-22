@@ -382,3 +382,22 @@ async def test_illuminance_is_a_16_bit_value(hass, sent):
     sensor._telegram_received_cb(incoming(OperateCode.ReadSensorStatusResponse,
                                           [0xF8, 40, 3, 232, 0, 0, 0, 0], source=(1, 74)))
     assert sensor.brightness == 1000
+
+@pytest.mark.parametrize("device_class", ["None", "door", "opening"])
+async def test_dry_contact_can_be_edited_in_ui(hass, sent, device_class):
+    entry = add_entry(hass, {"entities": {"binary_sensor": [
+        {"address": "1.74.2", "name": "Dor", "type": "dry_contact", "device_class": device_class,
+         "scan_interval": "0"}]}})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "edit_entity"})
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"entity": "entities|binary_sensor|0"})
+    assert result["step_id"] == "edit_item"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"name": "Ytterdor", "scan_interval": 5})
+    assert result["type"] == "create_entry"
+    stored = entry.options["entities"]["binary_sensor"][0]
+    assert (stored["name"], stored["scan_interval"], stored["type"]) == ("Ytterdor", "5", "dry_contact")
