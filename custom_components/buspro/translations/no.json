@@ -75,5 +75,11 @@
         }
       }
     }
+  },
+  "issues": {
+    "yaml_migrated": {
+      "title": "Buspro {platform}-entiteter er konfigurert i configuration.yaml",
+      "description": "Buspro {platform}-entitetene i configuration.yaml er importert til Buspro-integrasjonen og er nå samlet i én enhet per modul-adresse. Entitetene beholder entity ID og historikk.\n\nYAML-oppsettet leses fortsatt ved hver oppstart og overskriver de importerte {platform}-entitetene. Fjern Buspro {platform} fra configuration.yaml når du ikke lenger vil vedlikeholde dem der; de importerte entitetene beholdes."
+    }
   }
 }

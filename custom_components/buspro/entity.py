@@ -1,26 +1,20 @@
 """Base entity for HDL Buspro."""
 
+from __future__ import annotations
+
 from datetime import timedelta
 import logging
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.util import slugify
 
 from .const import DOMAIN, SIGNAL_CONNECTION_CHANGED
 
 _LOGGER = logging.getLogger(__name__)
-
-
-def get_module(hass: HomeAssistant):
-    """Return the Buspro module, or None if Buspro is not configured."""
-    module = hass.data.get(DOMAIN)
-    if module is None or not hasattr(module, "hdl"):
-        _LOGGER.error("Buspro is not configured. Add the gateway under Settings > Devices & services, or "
-                      "'buspro:' to configuration.yaml")
-        return None
-    return module
 
 
 class BusproEntity(Entity):
@@ -31,13 +25,24 @@ class BusproEntity(Entity):
     """
 
     _attr_should_poll = False
+    # The entity names are the full names from the YAML configuration. Keeping this off means that the
+    # entity IDs and names do not change when the entities are attached to a device.
+    _attr_has_entity_name = False
+    # Domain of the entity, set by the platform classes. Used to suggest the entity ID (see __init__).
+    _entity_domain: str
 
-    def __init__(self, hass: HomeAssistant, device, poll_interval: int = 0) -> None:
+    def __init__(self, hass: HomeAssistant, device, poll_interval: int = 0,
+                 device_info: DeviceInfo | None = None) -> None:
         self._device = device
         self._module = hass.data[DOMAIN]
         self._poll_interval = poll_interval
         self._attr_name = device.name
         self._attr_unique_id = device.device_identifier
+        self._attr_device_info = device_info
+        # Without this, Home Assistant prefixes the entity ID of a new entity with the device name
+        # ("light.stue_1_89_stue_tak"). Suggest the ID from the name, as before the entities got devices.
+        # Entities that are already registered keep their entity ID either way.
+        self.entity_id = f"{self._entity_domain}.{slugify(device.name)}"
 
     @property
     def available(self) -> bool:

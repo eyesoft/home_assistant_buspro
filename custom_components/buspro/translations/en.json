@@ -75,5 +75,11 @@
         }
       }
     }
+  },
+  "issues": {
+    "yaml_migrated": {
+      "title": "Buspro {platform} entities are configured in configuration.yaml",
+      "description": "The Buspro {platform} entities in configuration.yaml have been imported into the Buspro integration and are now grouped into one device per module address. The entities keep their entity IDs and history.\n\nThe YAML configuration is still read at every start and overwrites the imported {platform} entities. Remove the Buspro {platform} entries from configuration.yaml when you no longer want to maintain them there; the imported entities are kept."
+    }
   }
 }

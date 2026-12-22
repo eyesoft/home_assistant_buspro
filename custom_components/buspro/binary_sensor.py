@@ -18,7 +18,9 @@ from homeassistant.const import (
     CONF_TYPE,
 )
 
-from .entity import BusproEntity, get_module
+from .const import DOMAIN
+from .devices import async_import_platform, build_device_info, entity_items
+from .entity import BusproEntity
 from .pybuspro.devices import Sensor
 
 _LOGGER = logging.getLogger(__name__)
@@ -69,27 +71,35 @@ def _parse_device_class(value, name):
 
 # noinspection PyUnusedLocal
 async def async_setup_platform(hass, config, async_add_entities, discovery_info=None):
-    """Set up Buspro binary sensor devices."""
-    module = get_module(hass)
-    if module is None:
-        return
+    """Import the YAML configuration into the config entry. The entities are created by async_setup_entry."""
+    items = [{
+        "address": device_config[CONF_ADDRESS],
+        "name": device_config[CONF_NAME],
+        "type": device_config[CONF_TYPE],
+        "device_class": device_config[CONF_DEVICE_CLASS],
+        "scan_interval": device_config[CONF_SCAN_INTERVAL],
+    } for device_config in config[CONF_DEVICES]]
+    await async_import_platform(hass, "binary_sensor", items)
 
-    hdl = module.hdl
+
+async def async_setup_entry(hass, entry, async_add_entities):
+    """Set up Buspro binary sensors from the config entry."""
+    hdl = hass.data[DOMAIN].hdl
     devices = []
     used_identifiers = set()
 
-    for device_config in config[CONF_DEVICES]:
-        address = device_config[CONF_ADDRESS]
-        name = device_config[CONF_NAME]
-        sensor_type = device_config[CONF_TYPE]
-        device_class = _parse_device_class(device_config[CONF_DEVICE_CLASS], name)
+    for item in entity_items(entry, "binary_sensor"):
+        address = item["address"]
+        name = item["name"]
+        sensor_type = item["type"]
+        device_class = _parse_device_class(item["device_class"], name)
         universal_switch_number = None
         channel_number = None
         switch_number = None
 
         # Seconds between polls. 0 = no polling, rely on what the device sends by itself.
         try:
-            interval = int(float(device_config[CONF_SCAN_INTERVAL] or 0))
+            interval = int(float(item["scan_interval"] or 0))
         except ValueError:
             interval = 0
 
@@ -117,7 +127,8 @@ async def async_setup_platform(hass, config, async_add_entities, discovery_info=
             unique_id = f"{unique_id}-{sensor_type}"
         used_identifiers.add(sensor.device_identifier)
 
-        devices.append(BusproBinarySensor(hass, sensor, sensor_type, device_class, interval, unique_id))
+        devices.append(BusproBinarySensor(hass, sensor, sensor_type, device_class, interval, unique_id,
+                                          build_device_info(hass, entry, address)))
 
     async_add_entities(devices)
 
@@ -126,8 +137,10 @@ async def async_setup_platform(hass, config, async_add_entities, discovery_info=
 class BusproBinarySensor(BusproEntity, BinarySensorEntity):
     """Representation of a Buspro binary sensor."""
 
-    def __init__(self, hass, device, sensor_type, device_class, scan_interval, unique_id):
-        super().__init__(hass, device, scan_interval)
+    _entity_domain = "binary_sensor"
+
+    def __init__(self, hass, device, sensor_type, device_class, scan_interval, unique_id, device_info=None):
+        super().__init__(hass, device, scan_interval, device_info)
         self._sensor_type = sensor_type
         self._attr_device_class = device_class
         self._attr_unique_id = unique_id

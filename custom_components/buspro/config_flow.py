@@ -39,6 +39,16 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         return self.async_show_form(step_id="user", data_schema=_schema())
 
+    async def async_step_import(self, import_data: dict[str, Any]) -> ConfigFlowResult:
+        """Create the entry from a 'buspro:' block in configuration.yaml."""
+        host = import_data[CONF_HOST].strip()
+        port = import_data[CONF_PORT]
+
+        await self.async_set_unique_id(f"{host}:{port}")
+        self._abort_if_unique_id_configured()
+
+        return self.async_create_entry(title="Buspro", data={CONF_HOST: host, CONF_PORT: port})
+
     async def async_step_reconfigure(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Change the gateway address of an existing entry."""
         entry = self._get_reconfigure_entry()

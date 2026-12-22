@@ -20,7 +20,9 @@ from homeassistant.const import (
     CONF_UNIT_OF_MEASUREMENT,
 )
 
-from .entity import BusproEntity, get_module
+from .const import DOMAIN
+from .devices import async_import_platform, build_device_info, entity_items
+from .entity import BusproEntity
 from .pybuspro.devices import Sensor
 
 DEFAULT_CONF_UNIT_OF_MEASUREMENT = ""
@@ -68,32 +70,38 @@ def _parse_number(value, default=0):
 
 # noinspection PyUnusedLocal
 async def async_setup_platform(hass, config, async_add_entities, discovery_info=None):
-    """Set up Buspro sensor devices."""
-    module = get_module(hass)
-    if module is None:
-        return
+    """Import the YAML configuration into the config entry. The entities are created by async_setup_entry."""
+    items = [{
+        "address": device_config[CONF_ADDRESS],
+        "name": device_config[CONF_NAME],
+        "type": device_config[CONF_TYPE],
+        "device": device_config[CONF_DEVICE],
+        "offset": device_config[CONF_OFFSET],
+        "scan_interval": device_config[CONF_SCAN_INTERVAL],
+    } for device_config in config[CONF_DEVICES]]
+    await async_import_platform(hass, "sensor", items)
 
-    hdl = module.hdl
+
+async def async_setup_entry(hass, entry, async_add_entities):
+    """Set up Buspro sensors from the config entry."""
+    hdl = hass.data[DOMAIN].hdl
     devices = []
 
-    for device_config in config[CONF_DEVICES]:
-        address = device_config[CONF_ADDRESS]
-        name = device_config[CONF_NAME]
-        sensor_type = device_config[CONF_TYPE]
-        device = device_config[CONF_DEVICE]
-        offset = _parse_number(device_config[CONF_OFFSET])
+    for item in entity_items(entry, "sensor"):
+        address2 = item["address"].split('.')
+        device_address = (int(address2[0]), int(address2[1]))
+        offset = _parse_number(item["offset"])
 
         # Seconds between polls. 0 = no polling, rely on what the device sends by itself.
-        interval = int(_parse_number(device_config[CONF_SCAN_INTERVAL]))
+        interval = int(_parse_number(item["scan_interval"]))
 
-        address2 = address.split('.')
-        device_address = (int(address2[0]), int(address2[1]))
+        _LOGGER.debug("Adding sensor '%s' with address %s, sensor type '%s'",
+                      item["name"], device_address, item["type"])
 
-        _LOGGER.debug("Adding sensor '%s' with address %s, sensor type '%s'", name, device_address, sensor_type)
+        sensor = Sensor(hdl, device_address, device=item["device"], name=item["name"])
 
-        sensor = Sensor(hdl, device_address, device=device, name=name)
-
-        devices.append(BusproSensor(hass, sensor, sensor_type, interval, offset))
+        devices.append(BusproSensor(hass, sensor, item["type"], interval, offset,
+                                    build_device_info(hass, entry, item["address"])))
 
     async_add_entities(devices)
 
@@ -102,10 +110,12 @@ async def async_setup_platform(hass, config, async_add_entities, discovery_info=
 class BusproSensor(BusproEntity, SensorEntity):
     """Representation of a Buspro temperature or illuminance sensor."""
 
+    _entity_domain = "sensor"
+
     _attr_state_class = SensorStateClass.MEASUREMENT
 
-    def __init__(self, hass, device, sensor_type, scan_interval, offset):
-        super().__init__(hass, device, scan_interval)
+    def __init__(self, hass, device, sensor_type, scan_interval, offset, device_info=None):
+        super().__init__(hass, device, scan_interval, device_info)
         self._sensor_type = sensor_type
         self._offset = offset
         self._temperature = None

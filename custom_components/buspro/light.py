@@ -12,7 +12,9 @@ from homeassistant.components.light import (
 )
 from homeassistant.const import CONF_DEVICES, CONF_NAME
 
-from .entity import BusproEntity, get_module
+from .const import DOMAIN
+from .devices import async_import_platform, build_device_info, entity_items
+from .entity import BusproEntity
 from .pybuspro.devices import Light
 
 _LOGGER = logging.getLogger(__name__)
@@ -35,17 +37,11 @@ PLATFORM_SCHEMA = PLATFORM_SCHEMA.extend({
 
 # noinspection PyUnusedLocal
 async def async_setup_platform(hass, config, async_add_entities, discovery_info=None):
-    """Set up Buspro light devices."""
-    module = get_module(hass)
-    if module is None:
-        return
-
-    hdl = module.hdl
-    devices = []
+    """Import the YAML configuration into the config entry. The entities are created by async_setup_entry."""
     platform_running_time = int(config["running_time"])
+    items = []
 
     for address, device_config in config[CONF_DEVICES].items():
-        name = device_config[CONF_NAME]
         device_running_time = int(device_config["running_time"])
         dimmable = bool(device_config["dimmable"])
 
@@ -54,13 +50,31 @@ async def async_setup_platform(hass, config, async_add_entities, discovery_info=
         if dimmable:
             device_running_time = 0
 
-        address2 = address.split('.')
+        items.append({
+            "address": address,
+            "name": device_config[CONF_NAME],
+            "running_time": device_running_time,
+            "dimmable": dimmable,
+        })
+
+    await async_import_platform(hass, "light", items)
+
+
+async def async_setup_entry(hass, entry, async_add_entities):
+    """Set up Buspro lights from the config entry."""
+    hdl = hass.data[DOMAIN].hdl
+    devices = []
+
+    for item in entity_items(entry, "light"):
+        address2 = item["address"].split('.')
         device_address = (int(address2[0]), int(address2[1]))
         channel_number = int(address2[2])
-        _LOGGER.debug("Adding light '%s' with address %s and channel number %s", name, device_address, channel_number)
+        _LOGGER.debug("Adding light '%s' with address %s and channel number %s",
+                      item["name"], device_address, channel_number)
 
-        light = Light(hdl, device_address, channel_number, name)
-        devices.append(BusproLight(hass, light, device_running_time, dimmable))
+        light = Light(hdl, device_address, channel_number, item["name"])
+        devices.append(BusproLight(hass, light, item["running_time"], item["dimmable"],
+                                   build_device_info(hass, entry, item["address"])))
 
     async_add_entities(devices)
 
@@ -69,8 +83,10 @@ async def async_setup_platform(hass, config, async_add_entities, discovery_info=
 class BusproLight(BusproEntity, LightEntity):
     """Representation of a Buspro light."""
 
-    def __init__(self, hass, device, running_time, dimmable):
-        super().__init__(hass, device)
+    _entity_domain = "light"
+
+    def __init__(self, hass, device, running_time, dimmable, device_info=None):
+        super().__init__(hass, device, device_info=device_info)
         self._running_time = running_time
         self._dimmable = dimmable
         color_mode = ColorMode.BRIGHTNESS if dimmable else ColorMode.ONOFF

@@ -1,10 +1,12 @@
 """Integration tests that run the integration inside a real Home Assistant core (test harness)."""
 
+import asyncio
 from unittest.mock import patch
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -80,11 +82,26 @@ async def test_invalid_service_data_is_rejected(hass, sent):
         await hass.services.async_call(DOMAIN, "activate_scene", {"address": [1], "scene_address": [3, 5]},
                                        blocking=True)
 
-async def test_light_roundtrip(hass, sent):
-    entry = await setup_entry(hass)
-    assert await async_setup_component(hass, "light", {"light": [{
-        "platform": DOMAIN, "devices": {"1.89.1": {"name": "Stue"}}}]})
+
+def add_entry(hass, options=None):
+    entry = MockConfigEntry(domain=DOMAIN, data={"host": "127.0.0.1", "port": PORT}, options=options or {})
+    entry.add_to_hass(hass)
+    return entry
+
+
+async def setup_yaml(hass, yaml, entry=None):
+    """Start Home Assistant like a real start: the YAML platforms and the config entry set up together."""
+    entry = entry or add_entry(hass)
+    results = await asyncio.gather(*(async_setup_component(hass, domain, {domain: items})
+                                     for domain, items in yaml.items()))
+    assert all(results)
     await hass.async_block_till_done()
+    return entry
+
+
+async def test_light_roundtrip(hass, sent):
+    entry = await setup_yaml(hass, {"light": [{
+        "platform": DOMAIN, "devices": {"1.89.1": {"name": "Stue"}}}]})
     state = hass.states.get("light.stue")
     assert state is not None
 
@@ -109,24 +126,22 @@ async def test_light_roundtrip(hass, sent):
     await hass.async_block_till_done()
     assert hass.states.get("light.stue").state == STATE_UNAVAILABLE
 
+
 async def test_binary_sensors_with_same_address_get_separate_entities(hass, sent):
-    await setup_entry(hass)
-    assert await async_setup_component(hass, "binary_sensor", {"binary_sensor": [{
+    await setup_yaml(hass, {"binary_sensor": [{
         "platform": DOMAIN, "devices": [
             {"address": "1.74", "name": "Motion", "type": "motion", "device_class": "motion"},
             {"address": "1.74", "name": "Contact", "type": "dry_contact_1"}]}]})
-    await hass.async_block_till_done()
     assert hass.states.get("binary_sensor.motion") is not None
     assert hass.states.get("binary_sensor.contact") is not None
 
+
 async def test_climate_and_sensor_load(hass, sent):
-    await setup_entry(hass)
-    assert await async_setup_component(hass, "climate", {"climate": [{
-        "platform": DOMAIN, "devices": [{"address": "1.74", "name": "Gulv", "preset_modes": ["none", "away"]}]}]})
-    assert await async_setup_component(hass, "sensor", {"sensor": [{
-        "platform": DOMAIN, "devices": [{"address": "1.74", "name": "Temp", "type": "temperature",
-                                          "device": "dlp"}]}]})
-    await hass.async_block_till_done()
+    await setup_yaml(hass, {
+        "climate": [{"platform": DOMAIN, "devices": [
+            {"address": "1.74", "name": "Gulv", "preset_modes": ["none", "away"]}]}],
+        "sensor": [{"platform": DOMAIN, "devices": [
+            {"address": "1.74", "name": "Temp", "type": "temperature", "device": "dlp"}]}]})
     module = hass.data[DOMAIN]
     module.hdl._callback_all_messages(incoming(
         OperateCode.ReadFloorHeatingStatusResponse, [0, 21, 1, 1, 22, 23, 18, 15], source=(1, 74)))
@@ -136,3 +151,69 @@ async def test_climate_and_sensor_load(hass, sent):
     assert climate.attributes["current_temperature"] == 21
     assert climate.attributes["temperature"] == 22
     assert hass.states.get("sensor.temp").state == "21"
+
+
+async def test_yaml_entities_are_grouped_into_devices(hass, sent):
+    entry = await setup_yaml(hass, {
+        "light": [{"platform": DOMAIN, "devices": {
+            "1.89.1": {"name": "Stue tak"}, "1.89.2": {"name": "Stue vegg"}, "1.90.1": {"name": "Kjokken"}}}],
+        "sensor": [{"platform": DOMAIN, "devices": [
+            {"address": "1.89", "name": "Stue temp", "type": "temperature", "device": "dlp"}]}]})
+
+    devices = dr.async_get(hass)
+    ents = er.async_get(hass)
+    stue = devices.async_get_device_by_identifier((DOMAIN, "1.89"), entry.entry_id)
+    kjokken = devices.async_get_device_by_identifier((DOMAIN, "1.90"), entry.entry_id)
+    assert stue is not None and kjokken is not None and stue.id != kjokken.id
+    assert stue.name == "Stue (1.89)"
+    assert kjokken.name == "Buspro 1.90"
+    assert {e.entity_id for e in er.async_entries_for_device(ents, stue.id)} == {
+        "light.stue_tak", "light.stue_vegg", "sensor.stue_temp"}
+    assert stue.via_device_id == devices.async_get_device_by_identifier((DOMAIN, entry.entry_id), entry.entry_id).id
+    assert {i["address"] for i in entry.options["entities"]["light"]} == {"1.89.1", "1.89.2", "1.90.1"}
+
+
+async def test_existing_yaml_entity_keeps_entity_id_when_it_moves_to_a_device(hass, sent):
+    ents = er.async_get(hass)
+    # An entity as the old YAML platform registered it: no config entry, no device.
+    ents.async_get_or_create("light", DOMAIN, "(1, 89)-1", suggested_object_id="min_lampe")
+
+    entry = add_entry(hass, {"entities": {"light": [
+        {"address": "1.89.1", "name": "Annet navn", "running_time": 0, "dimmable": True}]}})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    migrated = ents.async_get("light.min_lampe")
+    assert migrated is not None and migrated.config_entry_id == entry.entry_id
+    device = dr.async_get(hass).async_get_device_by_identifier((DOMAIN, "1.89"), entry.entry_id)
+    assert migrated.device_id == device.id
+
+
+async def test_imported_entities_survive_removal_of_yaml(hass, sent):
+    entry = await setup_yaml(hass, {"light": [{"platform": DOMAIN, "devices": {"1.89.1": {"name": "Stue"}}}]})
+    assert hass.states.get("light.stue") is not None
+
+    # Simulate a start without the YAML: the entry is set up from what was imported.
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("light.stue").state != STATE_UNAVAILABLE
+
+
+async def test_gateway_in_yaml_is_imported_as_config_entry(hass, sent):
+    assert await async_setup_component(hass, DOMAIN, {DOMAIN: {"host": "127.0.0.1", "port": PORT}})
+    await hass.async_block_till_done()
+    entries = hass.config_entries.async_entries(DOMAIN)
+    assert len(entries) == 1
+    assert entries[0].state is ConfigEntryState.LOADED
+
+
+async def test_yaml_gateway_and_yaml_platforms_together(hass, sent):
+    results = await asyncio.gather(
+        async_setup_component(hass, DOMAIN, {DOMAIN: {"host": "127.0.0.1", "port": PORT}}),
+        async_setup_component(hass, "light", {"light": [{
+            "platform": DOMAIN, "devices": {"1.89.1": {"name": "Stue"}}}]}))
+    assert all(results)
+    await hass.async_block_till_done()
+    assert hass.states.get("light.stue") is not None
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert dr.async_get(hass).async_get_device_by_identifier((DOMAIN, "1.89"), entry.entry_id) is not None
