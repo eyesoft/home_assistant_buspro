@@ -49,8 +49,11 @@ def _schema(host: str | None = None, port: int = DEFAULT_PORT) -> vol.Schema:
 
 
 def _select(options: list[str], translation_key: str | None = None, multiple: bool = False) -> SelectSelector:
-    return SelectSelector(SelectSelectorConfig(
-        options=options, mode=SelectSelectorMode.DROPDOWN, multiple=multiple, translation_key=translation_key))
+    config = SelectSelectorConfig(options=options, mode=SelectSelectorMode.DROPDOWN, multiple=multiple)
+    if translation_key is not None:
+        # Newer Home Assistant versions reject translation_key=None.
+        config["translation_key"] = translation_key
+    return SelectSelector(config)
 
 
 def _number(maximum: float, step: float = 1, minimum: float = 0) -> NumberSelector:
