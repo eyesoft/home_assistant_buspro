@@ -24,6 +24,109 @@
       "reconfigure_successful": "Gateway-innstillingene er oppdatert."
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Buspro-entiteter",
+        "description": "Legg til entiteter (lys, brytere, sensorer og termostater) her. Entiteter som er konfigurert i YAML vises ikke.",
+        "menu_options": {
+          "add_entity": "Legg til entitet",
+          "remove_entity": "Fjern entitet"
+        }
+      },
+      "add_entity": {
+        "title": "Legg til entitet",
+        "description": "Velg type entitet.",
+        "menu_options": {
+          "add_light": "Lys",
+          "add_switch": "Bryter",
+          "add_binary_sensor": "Binærsensor",
+          "add_sensor": "Sensor",
+          "add_climate": "Gulvvarme"
+        }
+      },
+      "add_light": {
+        "title": "Legg til lys",
+        "description": "Adresse som subnett.enhet.kanal, for eksempel 1.89.1. De to første tallene avgjør hvilken device entiteten hører til.",
+        "data": {
+          "address": "Adresse",
+          "name": "Navn",
+          "dimmable": "Dimbar",
+          "running_time": "Gangtid (sekunder, hvis ikke dimbar)"
+        },
+        "data_description": {
+          "address": "Adresse som subnett.enhet.kanal, for eksempel 1.89.1. De to første tallene avgjør hvilken device entiteten hører til."
+        }
+      },
+      "add_switch": {
+        "title": "Legg til bryter",
+        "description": "Adresse som subnett.enhet.kanal, for eksempel 1.89.1. De to første tallene avgjør hvilken device entiteten hører til.",
+        "data": {
+          "address": "Adresse",
+          "name": "Navn"
+        },
+        "data_description": {
+          "address": "Adresse som subnett.enhet.kanal, for eksempel 1.89.1. De to første tallene avgjør hvilken device entiteten hører til."
+        }
+      },
+      "add_binary_sensor": {
+        "title": "Legg til binærsensor",
+        "description": "Adresse som subnett.enhet.kanal, for eksempel 1.89.1. De to første tallene avgjør hvilken device entiteten hører til.",
+        "data": {
+          "address": "Adresse",
+          "name": "Navn",
+          "type": "Type",
+          "device_class": "Enhetsklasse",
+          "scan_interval": "Pollingintervall i sekunder (0 = av)"
+        },
+        "data_description": {
+          "address": "Adresse som subnett.enhet.kanal, for eksempel 1.89.1. De to første tallene avgjør hvilken device entiteten hører til."
+        }
+      },
+      "add_sensor": {
+        "title": "Legg til sensor",
+        "description": "Adresse som subnett.enhet, for eksempel 1.74. De to første tallene avgjør hvilken device entiteten hører til.",
+        "data": {
+          "address": "Adresse",
+          "name": "Navn",
+          "type": "Type",
+          "device": "Enhet",
+          "offset": "Offset",
+          "scan_interval": "Pollingintervall i sekunder (0 = av)"
+        },
+        "data_description": {
+          "address": "Adresse som subnett.enhet, for eksempel 1.74. De to første tallene avgjør hvilken device entiteten hører til."
+        }
+      },
+      "add_climate": {
+        "title": "Legg til gulvvarme",
+        "description": "Adresse som subnett.enhet, for eksempel 1.74. De to første tallene avgjør hvilken device entiteten hører til.",
+        "data": {
+          "address": "Adresse",
+          "name": "Navn",
+          "preset_modes": "Forhåndsvalg",
+          "relay_address": "Reléadresse"
+        },
+        "data_description": {
+          "address": "Adresse som subnett.enhet, for eksempel 1.74. De to første tallene avgjør hvilken device entiteten hører til.",
+          "relay_address": "Reléet som viser om gulvet varmes opp, som subnett.enhet.kanal. Valgfritt."
+        }
+      },
+      "remove_entity": {
+        "title": "Fjern entitet",
+        "description": "Bare entiteter som er lagt til her kan fjernes. Entiteter fra YAML fjernes i YAML-filen.",
+        "data": {
+          "entities": "Entiteter"
+        }
+      }
+    },
+    "error": {
+      "invalid_address": "Skriv adressen som subnett.enhet, for eksempel 1.74.",
+      "invalid_address_channel": "Skriv adressen som subnett.enhet.kanal, for eksempel 1.89.1.",
+      "name_required": "Skriv inn et navn.",
+      "already_exists": "Det finnes allerede en entitet med denne adressen."
+    }
+  },
   "services": {
     "send_message": {
       "name": "Send melding",
@@ -73,6 +176,38 @@
           "name": "Status",
           "description": "1 slår bryteren på, alle andre verdier slår den av."
         }
+      }
+    }
+  },
+  "issues": {
+    "yaml_migrated": {
+      "title": "Buspro {platform}-entiteter er konfigurert i configuration.yaml",
+      "description": "Buspro {platform}-entitetene i configuration.yaml er importert til Buspro-integrasjonen og er nå samlet i én enhet per modul-adresse. Entitetene beholder entity ID og historikk.\n\nYAML-oppsettet leses fortsatt ved hver oppstart og overskriver de importerte {platform}-entitetene. Fjern Buspro {platform} fra configuration.yaml når du ikke lenger vil vedlikeholde dem der; de importerte entitetene beholdes."
+    }
+  },
+  "selector": {
+    "binary_sensor_type": {
+      "options": {
+        "motion": "Bevegelse",
+        "dry_contact_1": "Tørr kontakt 1",
+        "dry_contact_2": "Tørr kontakt 2",
+        "universal_switch": "Universalbryter",
+        "single_channel": "Enkeltkanal",
+        "dry_contact": "Tørr kontakt"
+      }
+    },
+    "sensor_type": {
+      "options": {
+        "temperature": "Temperatur",
+        "illuminance": "Lysnivå"
+      }
+    },
+    "climate_preset": {
+      "options": {
+        "none": "Normal",
+        "home": "Dag",
+        "sleep": "Natt",
+        "away": "Borte"
       }
     }
   }

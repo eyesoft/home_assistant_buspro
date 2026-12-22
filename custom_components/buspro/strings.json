@@ -24,6 +24,109 @@
       "reconfigure_successful": "The gateway settings were updated."
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Buspro entities",
+        "description": "Add entities (lights, switches, sensors and thermostats) here. Entities configured in YAML are not listed.",
+        "menu_options": {
+          "add_entity": "Add entity",
+          "remove_entity": "Remove entity"
+        }
+      },
+      "add_entity": {
+        "title": "Add entity",
+        "description": "Choose the type of entity.",
+        "menu_options": {
+          "add_light": "Light",
+          "add_switch": "Switch",
+          "add_binary_sensor": "Binary sensor",
+          "add_sensor": "Sensor",
+          "add_climate": "Floor heating"
+        }
+      },
+      "add_light": {
+        "title": "Add light",
+        "description": "Address as subnet.device.channel, for example 1.89.1. The first two numbers decide which device the entity belongs to.",
+        "data": {
+          "address": "Address",
+          "name": "Name",
+          "dimmable": "Dimmable",
+          "running_time": "Running time (seconds, if not dimmable)"
+        },
+        "data_description": {
+          "address": "Address as subnet.device.channel, for example 1.89.1. The first two numbers decide which device the entity belongs to."
+        }
+      },
+      "add_switch": {
+        "title": "Add switch",
+        "description": "Address as subnet.device.channel, for example 1.89.1. The first two numbers decide which device the entity belongs to.",
+        "data": {
+          "address": "Address",
+          "name": "Name"
+        },
+        "data_description": {
+          "address": "Address as subnet.device.channel, for example 1.89.1. The first two numbers decide which device the entity belongs to."
+        }
+      },
+      "add_binary_sensor": {
+        "title": "Add binary sensor",
+        "description": "Address as subnet.device.channel, for example 1.89.1. The first two numbers decide which device the entity belongs to.",
+        "data": {
+          "address": "Address",
+          "name": "Name",
+          "type": "Type",
+          "device_class": "Device class",
+          "scan_interval": "Poll interval in seconds (0 = off)"
+        },
+        "data_description": {
+          "address": "Address as subnet.device.channel, for example 1.89.1. The first two numbers decide which device the entity belongs to."
+        }
+      },
+      "add_sensor": {
+        "title": "Add sensor",
+        "description": "Address as subnet.device, for example 1.74. The first two numbers decide which device the entity belongs to.",
+        "data": {
+          "address": "Address",
+          "name": "Name",
+          "type": "Type",
+          "device": "Device",
+          "offset": "Offset",
+          "scan_interval": "Poll interval in seconds (0 = off)"
+        },
+        "data_description": {
+          "address": "Address as subnet.device, for example 1.74. The first two numbers decide which device the entity belongs to."
+        }
+      },
+      "add_climate": {
+        "title": "Add floor heating",
+        "description": "Address as subnet.device, for example 1.74. The first two numbers decide which device the entity belongs to.",
+        "data": {
+          "address": "Address",
+          "name": "Name",
+          "preset_modes": "Preset modes",
+          "relay_address": "Relay address"
+        },
+        "data_description": {
+          "address": "Address as subnet.device, for example 1.74. The first two numbers decide which device the entity belongs to.",
+          "relay_address": "Relay that tells whether the floor is being heated, as subnet.device.channel. Optional."
+        }
+      },
+      "remove_entity": {
+        "title": "Remove entity",
+        "description": "Only entities added here can be removed. Entities from YAML are removed in the YAML file.",
+        "data": {
+          "entities": "Entities"
+        }
+      }
+    },
+    "error": {
+      "invalid_address": "Enter the address as subnet.device, for example 1.74.",
+      "invalid_address_channel": "Enter the address as subnet.device.channel, for example 1.89.1.",
+      "name_required": "Enter a name.",
+      "already_exists": "An entity with this address already exists."
+    }
+  },
   "services": {
     "send_message": {
       "name": "Send message",
@@ -73,6 +176,38 @@
           "name": "Status",
           "description": "1 turns the switch on, any other value turns it off."
         }
+      }
+    }
+  },
+  "issues": {
+    "yaml_migrated": {
+      "title": "Buspro {platform} entities are configured in configuration.yaml",
+      "description": "The Buspro {platform} entities in configuration.yaml have been imported into the Buspro integration and are now grouped into one device per module address. The entities keep their entity IDs and history.\n\nThe YAML configuration is still read at every start and overwrites the imported {platform} entities. Remove the Buspro {platform} entries from configuration.yaml when you no longer want to maintain them there; the imported entities are kept."
+    }
+  },
+  "selector": {
+    "binary_sensor_type": {
+      "options": {
+        "motion": "Motion",
+        "dry_contact_1": "Dry contact 1",
+        "dry_contact_2": "Dry contact 2",
+        "universal_switch": "Universal switch",
+        "single_channel": "Single channel",
+        "dry_contact": "Dry contact"
+      }
+    },
+    "sensor_type": {
+      "options": {
+        "temperature": "Temperature",
+        "illuminance": "Illuminance"
+      }
+    },
+    "climate_preset": {
+      "options": {
+        "none": "Normal",
+        "home": "Day",
+        "sleep": "Night",
+        "away": "Away"
       }
     }
   }

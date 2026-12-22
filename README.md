@@ -11,6 +11,23 @@ Restart Home Assistant.
 
 Go to Settings > Integrations and Add Integration "HDL Buspro". Type in IP address and port number of the gateway.
 
+## Devices
+
+Entities with the same `subnet.device` address (for example `1.74.1`, `1.74.2` and a sensor on `1.74`) belong to the same HDL module, and are shown as one device in Home Assistant. There is also a "Buspro gateway" device that the module devices are connected to.
+
+The entities in your `configuration.yaml` are imported into the integration the first time Home Assistant starts with this version. Nothing needs to be changed: entity IDs, names and history are kept, and the entities are attached to their devices. A repair notice tells you which platforms were imported.
+
+- The YAML is still read at every start, and replaces the imported entities of that platform. Edit the YAML, or remove the platform from it when you are done.
+- Once a platform is removed from `configuration.yaml`, the imported entities stay.
+- A device is named after the words its entity names have in common ("Stue taklys" and "Stue vegg" give "Stue (1.89)"), otherwise "Buspro 1.89". Rename it in Home Assistant if you like; the name you set is kept.
+- A `buspro:` block with `host` and `port` in `configuration.yaml` is imported as the gateway if no gateway has been added in the UI.
+
+### Adding entities in the user interface
+
+Go to Settings > Devices & services > Buspro > Configure, choose *Add entity* and pick the type (light, switch, binary sensor, sensor or floor heating). Enter the address and a name; the entity is attached to the device for its `subnet.device`, which is created if it does not exist. *Remove entity* removes entities that were added this way (a removed entity stays as unavailable in Home Assistant until you delete it there).
+
+Entities added in the user interface are kept apart from the YAML import, so they are never replaced by it. Entities that come from YAML can only be changed in the YAML.
+
 ## Configuration
 
 #### Light platform

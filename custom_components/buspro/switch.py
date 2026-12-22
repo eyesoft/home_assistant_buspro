@@ -7,7 +7,9 @@ import voluptuous as vol
 from homeassistant.components.switch import PLATFORM_SCHEMA, SwitchEntity
 from homeassistant.const import CONF_DEVICES, CONF_NAME
 
-from .entity import BusproEntity, get_module
+from .const import DOMAIN
+from .devices import async_import_platform, build_device_info, entity_items
+from .entity import BusproEntity
 from .pybuspro.devices import Switch
 
 _LOGGER = logging.getLogger(__name__)
@@ -23,25 +25,26 @@ PLATFORM_SCHEMA = PLATFORM_SCHEMA.extend({
 
 # noinspection PyUnusedLocal
 async def async_setup_platform(hass, config, async_add_entities, discovery_info=None):
-    """Set up Buspro switch devices."""
-    module = get_module(hass)
-    if module is None:
-        return
+    """Import the YAML configuration into the config entry. The entities are created by async_setup_entry."""
+    items = [{"address": address, "name": device_config[CONF_NAME]}
+             for address, device_config in config[CONF_DEVICES].items()]
+    await async_import_platform(hass, "switch", items)
 
-    hdl = module.hdl
+
+async def async_setup_entry(hass, entry, async_add_entities):
+    """Set up Buspro switches from the config entry."""
+    hdl = hass.data[DOMAIN].hdl
     devices = []
 
-    for address, device_config in config[CONF_DEVICES].items():
-        name = device_config[CONF_NAME]
-
-        address2 = address.split('.')
+    for item in entity_items(entry, "switch"):
+        address2 = item["address"].split('.')
         device_address = (int(address2[0]), int(address2[1]))
         channel_number = int(address2[2])
-        _LOGGER.debug("Adding switch '%s' with address %s and channel number %s", name, device_address, channel_number)
+        _LOGGER.debug("Adding switch '%s' with address %s and channel number %s",
+                      item["name"], device_address, channel_number)
 
-        switch = Switch(hdl, device_address, channel_number, name)
-
-        devices.append(BusproSwitch(hass, switch))
+        switch = Switch(hdl, device_address, channel_number, item["name"])
+        devices.append(BusproSwitch(hass, switch, device_info=build_device_info(hass, entry, item["address"])))
 
     async_add_entities(devices)
 
@@ -49,6 +52,8 @@ async def async_setup_platform(hass, config, async_add_entities, discovery_info=
 # noinspection PyAbstractClass
 class BusproSwitch(BusproEntity, SwitchEntity):
     """Representation of a Buspro switch."""
+
+    _entity_domain = "switch"
 
     @property
     def is_on(self):

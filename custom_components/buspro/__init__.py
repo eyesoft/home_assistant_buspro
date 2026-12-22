@@ -8,10 +8,11 @@ import logging
 
 import homeassistant.helpers.config_validation as cv
 import voluptuous as vol
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_HOST, CONF_NAME, CONF_PORT, EVENT_HOMEASSISTANT_STOP
+from homeassistant.config_entries import SOURCE_IMPORT, ConfigEntry
+from homeassistant.const import CONF_HOST, CONF_NAME, CONF_PORT, EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.core import Event, HomeAssistant, ServiceCall
-from homeassistant.exceptions import ConfigEntryError, ConfigEntryNotReady, HomeAssistantError
+from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.typing import ConfigType
 
@@ -31,6 +32,7 @@ from .const import (
     SERVICE_BUSPRO_UNIVERSAL_SWITCH,
     SIGNAL_CONNECTION_CHANGED,
 )
+from .devices import DATA_YAML_GATEWAY, async_apply_yaml_import, gateway_identifier
 from .pybuspro.buspro import Buspro
 from .pybuspro.devices.generic import Generic
 from .pybuspro.devices.scene import Scene
@@ -40,8 +42,13 @@ _LOGGER = logging.getLogger(__name__)
 
 DEFAULT_CONF_NAME = ""
 
-SOURCE_YAML = "yaml"
-SOURCE_ENTRY = "config_entry"
+PLATFORMS = [
+    Platform.BINARY_SENSOR,
+    Platform.CLIMATE,
+    Platform.LIGHT,
+    Platform.SENSOR,
+    Platform.SWITCH,
+]
 
 _BYTE = vol.All(vol.Coerce(int), vol.Range(min=0, max=255))
 _ADDRESS = vol.All(cv.ensure_list, [_BYTE], vol.Length(min=2, max=2))
@@ -76,21 +83,19 @@ CONFIG_SCHEMA = vol.Schema({
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Set up the Buspro integration (YAML configuration and services)."""
+    """Set up the Buspro services, and import a gateway configured in configuration.yaml."""
     _async_register_services(hass)
 
-    if DOMAIN not in config:
-        return True
-
-    host = config[DOMAIN][CONF_HOST]
-    port = config[DOMAIN][CONF_PORT]
-
-    module = BusproModule(hass, host, port, SOURCE_YAML)
-    hass.data[DOMAIN] = module
-    await module.start()
-    if not module.connected:
-        _LOGGER.error("Could not open a connection for the Buspro gateway %s:%s. Check host and port, and that "
-                      "the UDP port is not in use by another program", host, port)
+    if DOMAIN in config:
+        # The gateway is stored as a config entry. The YAML platforms (light:, switch: ...) then import
+        # their entities into the same entry. This must not be awaited: setting up the entry needs this
+        # function to have returned.
+        hass.data[DATA_YAML_GATEWAY] = True
+        hass.async_create_task(hass.config_entries.flow.async_init(
+            DOMAIN,
+            context={"source": SOURCE_IMPORT},
+            data={CONF_HOST: config[DOMAIN][CONF_HOST], CONF_PORT: config[DOMAIN][CONF_PORT]},
+        ))
 
     return True
 
@@ -100,53 +105,63 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> b
     host = config_entry.data.get(CONF_HOST, "")
     port = config_entry.data.get(CONF_PORT, DEFAULT_PORT)
 
-    module = hass.data.get(DOMAIN)
-    if isinstance(module, BusproModule):
-        if module.source == SOURCE_YAML:
-            raise ConfigEntryError(
-                "Buspro is configured in configuration.yaml. Remove it from there to use the UI configuration")
-        # The module (and its pybuspro object) is kept when an entry is unloaded, because the entities
-        # created from configuration.yaml keep a reference to it. Reconnect with the current settings.
-        module.set_gateway(host, port)
-    else:
-        module = BusproModule(hass, host, port, SOURCE_ENTRY)
-        hass.data[DOMAIN] = module
-
+    module = BusproModule(hass, host, port)
     await module.start()
     if not module.connected:
         raise ConfigEntryNotReady(f"Could not open a connection for the Buspro gateway {host}:{port}")
+    hass.data[DOMAIN] = module
 
+    config_entry.async_on_unload(
+        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, module.async_handle_stop_event))
+
+    # The gateway is the parent ("via_device") of the module devices.
+    dr.async_get(hass).async_get_or_create(
+        config_entry_id=config_entry.entry_id,
+        identifiers={gateway_identifier(config_entry)},
+        name="Buspro gateway",
+        manufacturer="HDL",
+    )
+
+    # Entities from YAML platforms that were set up before this entry existed.
+    async_apply_yaml_import(hass)
+
+    # Reload when the imported entities change, but not for other changes (the gateway address is
+    # applied by the reconfigure flow, which reloads by itself).
+    options = dict(config_entry.options)
+
+    async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
+        if dict(entry.options) != options:
+            await hass.config_entries.async_reload(entry.entry_id)
+
+    config_entry.async_on_unload(config_entry.add_update_listener(_async_options_updated))
+
+    await hass.config_entries.async_forward_entry_setups(config_entry, PLATFORMS)
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> bool:
-    """Unload a config entry: close the connection to the gateway."""
+    """Unload a config entry: remove the entities and close the connection to the gateway."""
+    unload_ok = await hass.config_entries.async_unload_platforms(config_entry, PLATFORMS)
     module = hass.data.get(DOMAIN)
-    if isinstance(module, BusproModule):
+    if unload_ok and isinstance(module, BusproModule):
         await module.stop()
-    return True
+        hass.data.pop(DOMAIN)
+    return unload_ok
 
 
 class BusproModule:
     """Representation of the Buspro connection."""
 
-    def __init__(self, hass: HomeAssistant, host: str, port: int, source: str) -> None:
+    def __init__(self, hass: HomeAssistant, host: str, port: int) -> None:
         """Initialize of Buspro module."""
         self.hass = hass
-        self.source = source
         self.gateway_address_send_receive = ((host, port), ('', port))
         self.hdl = Buspro(self.gateway_address_send_receive, hass.loop)
-        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, self._async_handle_stop_event)
 
     @property
     def connected(self) -> bool:
         """Return True if the connection to the gateway is open."""
         return self.hdl.connected
-
-    def set_gateway(self, host: str, port: int) -> None:
-        """Change gateway address. Takes effect on the next start()."""
-        self.gateway_address_send_receive = ((host, port), ('', port))
-        self.hdl.gateway_address_send_receive = self.gateway_address_send_receive
 
     async def start(self) -> None:
         """Open the connection to the gateway."""
@@ -158,7 +173,8 @@ class BusproModule:
         await self.hdl.stop()
         async_dispatcher_send(self.hass, SIGNAL_CONNECTION_CHANGED)
 
-    async def _async_handle_stop_event(self, event: Event) -> None:
+    async def async_handle_stop_event(self, event: Event) -> None:
+        """Close the connection when Home Assistant stops."""
         await self.hdl.stop()
 
 

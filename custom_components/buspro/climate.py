@@ -21,8 +21,12 @@ from homeassistant.const import (
     UnitOfTemperature,
 )
 from homeassistant.const import __version__ as HA_VERSION
+from homeassistant.core import callback
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from .entity import BusproEntity, get_module
+from .const import DOMAIN, SIGNAL_CONNECTION_CHANGED
+from .devices import async_import_platform, build_device_info, entity_items
+from .entity import BusproEntity
 from .pybuspro.devices import Climate, Sensor
 from .pybuspro.devices.climate import ControlFloorHeatingStatus
 from .pybuspro.helpers.enums import OnOffStatus
@@ -72,35 +76,39 @@ PLATFORM_SCHEMA = PLATFORM_SCHEMA.extend({
 
 # noinspection PyUnusedLocal
 async def async_setup_platform(hass, config, async_add_entities, discovery_info=None):
-    """Set up Buspro climate devices."""
-    module = get_module(hass)
-    if module is None:
-        return
+    """Import the YAML configuration into the config entry. The entities are created by async_setup_entry."""
+    items = [{
+        "address": device_config[CONF_ADDRESS],
+        "name": device_config[CONF_NAME],
+        "preset_modes": list(device_config[CONF_PRESET_MODES]),
+        "relay_address": device_config[CONF_RELAY_ADDRESS],
+    } for device_config in config[CONF_DEVICES]]
+    await async_import_platform(hass, "climate", items)
 
-    hdl = module.hdl
+
+async def async_setup_entry(hass, entry, async_add_entities):
+    """Set up Buspro climate devices from the config entry."""
+    hdl = hass.data[DOMAIN].hdl
     devices = []
 
-    for device_config in config[CONF_DEVICES]:
-        address = device_config[CONF_ADDRESS]
-        name = device_config[CONF_NAME]
-        preset_modes = device_config[CONF_PRESET_MODES]
-
-        address2 = address.split('.')
+    for item in entity_items(entry, "climate"):
+        address2 = item["address"].split('.')
         device_address = (int(address2[0]), int(address2[1]))
 
-        _LOGGER.debug("Adding climate '%s' with address %s", name, device_address)
+        _LOGGER.debug("Adding climate '%s' with address %s", item["name"], device_address)
 
-        climate = Climate(hdl, device_address, name)
+        climate = Climate(hdl, device_address, item["name"])
 
         relay_sensor = None
-        relay_address = device_config[CONF_RELAY_ADDRESS]
+        relay_address = item["relay_address"]
         if relay_address:
             relay_address2 = relay_address.split('.')
             relay_device_address = (int(relay_address2[0]), int(relay_address2[1]))
             relay_channel_number = int(relay_address2[2])
             relay_sensor = Sensor(hdl, relay_device_address, channel_number=relay_channel_number)
 
-        devices.append(BusproClimate(hass, climate, preset_modes, relay_sensor))
+        devices.append(BusproClimate(hass, climate, item["preset_modes"], relay_sensor,
+                                     build_device_info(hass, entry, item["address"])))
 
     async_add_entities(devices)
 
@@ -109,10 +117,12 @@ async def async_setup_platform(hass, config, async_add_entities, discovery_info=
 class BusproClimate(BusproEntity, ClimateEntity):
     """Representation of a Buspro floor heating thermostat."""
 
+    _entity_domain = "climate"
+
     _attr_hvac_modes = [HVACMode.HEAT, HVACMode.OFF]
 
-    def __init__(self, hass, device, preset_modes, relay_sensor):
-        super().__init__(hass, device)
+    def __init__(self, hass, device, preset_modes, relay_sensor, device_info=None):
+        super().__init__(hass, device, device_info=device_info)
         self._preset_modes = preset_modes
 
         self._relay_sensor = relay_sensor
@@ -131,10 +141,27 @@ class BusproClimate(BusproEntity, ClimateEntity):
         """Register callbacks."""
         await super().async_added_to_hass()
 
+        # The thermostat is only read once, a few seconds after the device object is created. That read
+        # can be answered before this entity is registered (for example when the integration is reloaded
+        # after a migration), leaving the entity without state. Ask again now that we are listening.
+        self.hass.async_create_task(self._async_read_status())
+        self.async_on_remove(
+            async_dispatcher_connect(self.hass, SIGNAL_CONNECTION_CHANGED, self._connection_changed))
+
         if self._relay_sensor is not None:
             self._relay_sensor.register_device_updated_cb(self._async_relay_updated)
             self.async_on_remove(
                 lambda: self._relay_sensor.unregister_device_updated_cb(self._async_relay_updated))
+
+    async def _async_read_status(self) -> None:
+        """Ask the thermostat for its current settings."""
+        if self._module.connected:
+            await self._device.read_heating_status()
+
+    @callback
+    def _connection_changed(self) -> None:
+        """Read the settings again when the connection to the gateway is (re)established."""
+        self.hass.async_create_task(self._async_read_status())
 
     async def _async_relay_updated(self, device) -> None:
         """Called when the relay that tells whether the floor is being heated changes."""

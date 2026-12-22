@@ -22,3 +22,12 @@ SERVICE_BUSPRO_ATTR_PAYLOAD = "payload"
 SERVICE_BUSPRO_ATTR_SCENE_ADDRESS = "scene_address"
 SERVICE_BUSPRO_ATTR_SWITCH_NUMBER = "switch_number"
 SERVICE_BUSPRO_ATTR_STATUS = "status"
+
+# Entities imported from the YAML platforms are stored in the config entry options under this key,
+# as {platform: [entity config, ...]}.
+CONF_ENTITIES = "entities"
+ISSUE_YAML_MIGRATED = "yaml_migrated"
+
+# Entities added in the user interface (Settings > Devices & services > Buspro > Configure). Same layout as
+# CONF_ENTITIES. They are kept apart so that the YAML import, which replaces CONF_ENTITIES, never removes them.
+CONF_UI_ENTITIES = "ui_entities"
