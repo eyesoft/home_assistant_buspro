@@ -21,8 +21,10 @@ from homeassistant.const import (
     UnitOfTemperature,
 )
 from homeassistant.const import __version__ as HA_VERSION
+from homeassistant.core import callback
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from .const import DOMAIN
+from .const import DOMAIN, SIGNAL_CONNECTION_CHANGED
 from .devices import async_import_platform, build_device_info, entity_items
 from .entity import BusproEntity
 from .pybuspro.devices import Climate, Sensor
@@ -139,10 +141,27 @@ class BusproClimate(BusproEntity, ClimateEntity):
         """Register callbacks."""
         await super().async_added_to_hass()
 
+        # The thermostat is only read once, a few seconds after the device object is created. That read
+        # can be answered before this entity is registered (for example when the integration is reloaded
+        # after a migration), leaving the entity without state. Ask again now that we are listening.
+        self.hass.async_create_task(self._async_read_status())
+        self.async_on_remove(
+            async_dispatcher_connect(self.hass, SIGNAL_CONNECTION_CHANGED, self._connection_changed))
+
         if self._relay_sensor is not None:
             self._relay_sensor.register_device_updated_cb(self._async_relay_updated)
             self.async_on_remove(
                 lambda: self._relay_sensor.unregister_device_updated_cb(self._async_relay_updated))
+
+    async def _async_read_status(self) -> None:
+        """Ask the thermostat for its current settings."""
+        if self._module.connected:
+            await self._device.read_heating_status()
+
+    @callback
+    def _connection_changed(self) -> None:
+        """Read the settings again when the connection to the gateway is (re)established."""
+        self.hass.async_create_task(self._async_read_status())
 
     async def _async_relay_updated(self, device) -> None:
         """Called when the relay that tells whether the floor is being heated changes."""
