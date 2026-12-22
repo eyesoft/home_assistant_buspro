@@ -28,10 +28,11 @@
     "step": {
       "init": {
         "title": "Buspro entities",
-        "description": "Add entities (lights, switches, sensors and thermostats) here. Entities configured in YAML are not listed.",
+        "description": "Add, edit and remove entities (lights, switches, sensors and thermostats).",
         "menu_options": {
           "add_entity": "Add entity",
-          "remove_entity": "Remove entity"
+          "remove_entity": "Remove entity",
+          "edit_entity": "Edit entity"
         }
       },
       "add_entity": {
@@ -114,9 +115,31 @@
       },
       "remove_entity": {
         "title": "Remove entity",
-        "description": "Only entities added here can be removed. Entities from YAML are removed in the YAML file.",
+        "description": "Select the entities to remove. An entity that is still in configuration.yaml comes back at the next restart.",
         "data": {
           "entities": "Entities"
+        }
+      },
+      "edit_entity": {
+        "title": "Edit entity",
+        "description": "Choose the entity to change.",
+        "data": {
+          "entity": "Entity"
+        }
+      },
+      "edit_item": {
+        "title": "Edit entity",
+        "description": "Change {entity}. The address and type cannot be changed; remove the entity and add it again for that.",
+        "data": {
+          "name": "Name",
+          "dimmable": "Dimmable",
+          "running_time": "Running time (seconds, if not dimmable)",
+          "device_class": "Device class",
+          "scan_interval": "Poll interval in seconds (0 = off)",
+          "device": "Device",
+          "offset": "Offset",
+          "preset_modes": "Preset modes",
+          "relay_address": "Relay address"
         }
       }
     },

@@ -24,7 +24,7 @@ from homeassistant.helpers.selector import (
     TextSelector,
 )
 
-from .const import CONF_HOST, CONF_PORT, CONF_UI_ENTITIES, DEFAULT_PORT, DOMAIN
+from .const import CONF_ENTITIES, CONF_HOST, CONF_PORT, CONF_UI_ENTITIES, DEFAULT_PORT, DOMAIN
 from .devices import all_entities
 
 _LOGGER = logging.getLogger(__name__)
@@ -122,6 +122,33 @@ def _build_item(platform: str, user_input: dict[str, Any]) -> dict[str, Any]:
     return item
 
 
+def _form_values(item: dict[str, Any]) -> dict[str, Any]:
+    """Convert a stored entity to the values shown in the edit form."""
+    values: dict[str, Any] = {"name": item["name"]}
+    if "dimmable" in item:
+        values["dimmable"] = item["dimmable"]
+        values["running_time"] = item.get("running_time", 0)
+    if "scan_interval" in item:
+        try:
+            values["scan_interval"] = int(float(item["scan_interval"] or 0))
+        except (TypeError, ValueError):
+            values["scan_interval"] = 0
+    if "offset" in item:
+        try:
+            values["offset"] = float(item["offset"])
+        except (TypeError, ValueError):
+            values["offset"] = 0
+    if str(item.get("device_class", "None")).lower() != "none" and "device_class" in item:
+        values["device_class"] = item["device_class"]
+    if item.get("device"):
+        values["device"] = item["device"]
+    if "preset_modes" in item:
+        values["preset_modes"] = list(item["preset_modes"])
+    if item.get("relay_address"):
+        values["relay_address"] = item["relay_address"]
+    return values
+
+
 class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle a config flow for HDL Buspro."""
 
@@ -188,8 +215,8 @@ class BusproOptionsFlow(OptionsFlow):
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Choose between adding and removing an entity."""
         menu = ["add_entity"]
-        if self._ui_entities():
-            menu.append("remove_entity")
+        if self._all_choices():
+            menu += ["edit_entity", "remove_entity"]
         return self.async_show_menu(step_id="init", menu_options=menu)
 
     async def async_step_add_entity(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -245,23 +272,90 @@ class BusproOptionsFlow(OptionsFlow):
             errors=errors,
         )
 
+    def _all_choices(self) -> list[SelectOptionDict]:
+        """List every stored entity, both those imported from YAML and those added in the UI.
+
+        The value is "<options key>|<platform>|<index>".
+        """
+        options = self.config_entry.options
+        choices = []
+        for key in (CONF_ENTITIES, CONF_UI_ENTITIES):
+            for platform, items in options.get(key, {}).items():
+                for index, item in enumerate(items):
+                    choices.append(SelectOptionDict(
+                        value=f"{key}|{platform}|{index}",
+                        label=f"{item['name']} ({item['address']}, {platform})"))
+        return choices
+
+    def _stored(self, value: str) -> tuple[str, str, int, dict[str, Any]]:
+        key, platform, index = value.split("|")
+        return key, platform, int(index), self.config_entry.options[key][platform][int(index)]
+
+    def _save(self, key: str, platforms: dict[str, list[dict[str, Any]]]) -> ConfigFlowResult:
+        return self.async_create_entry(data={**self.config_entry.options, key: platforms})
+
     async def async_step_remove_entity(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Remove entities that were added in the user interface."""
+        """Remove entities. Entities that also stand in configuration.yaml come back at the next restart."""
         if user_input is not None:
             selected = set(user_input["entities"])
-            remaining = {}
-            for platform, items in self._ui_entities().items():
-                kept = [item for index, item in enumerate(items) if f"{platform}:{index}" not in selected]
-                if kept:
-                    remaining[platform] = kept
-            return self.async_create_entry(data={**self.config_entry.options, CONF_UI_ENTITIES: remaining})
+            options = {**self.config_entry.options}
+            for key in (CONF_ENTITIES, CONF_UI_ENTITIES):
+                remaining = {}
+                for platform, items in options.get(key, {}).items():
+                    kept = [item for index, item in enumerate(items)
+                            if f"{key}|{platform}|{index}" not in selected]
+                    if kept:
+                        remaining[platform] = kept
+                options[key] = remaining
+            return self.async_create_entry(data=options)
 
-        options = [SelectOptionDict(value=f"{platform}:{index}", label=f"{item['name']} ({item['address']})")
-                   for platform, items in self._ui_entities().items() for index, item in enumerate(items)]
         return self.async_show_form(
             step_id="remove_entity",
             data_schema=vol.Schema({
                 vol.Required("entities"): SelectSelector(SelectSelectorConfig(
-                    options=options, multiple=True, mode=SelectSelectorMode.LIST)),
+                    options=self._all_choices(), multiple=True, mode=SelectSelectorMode.LIST)),
             }),
+        )
+
+    async def async_step_edit_entity(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Choose the entity to change."""
+        if user_input is not None:
+            self._editing = user_input["entity"]
+            return await self.async_step_edit_item()
+
+        return self.async_show_form(
+            step_id="edit_entity",
+            data_schema=vol.Schema({
+                vol.Required("entity"): SelectSelector(SelectSelectorConfig(
+                    options=self._all_choices(), mode=SelectSelectorMode.LIST)),
+            }),
+        )
+
+    async def async_step_edit_item(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Change name and settings of an entity. Address and type stay, they decide the unique id."""
+        key, platform, index, item = self._stored(self._editing)
+        errors: dict[str, str] = {}
+
+        if user_input is not None:
+            updated = _build_item(platform, {**user_input, "address": item["address"],
+                                             "type": item.get("type")})
+            if "type" in item:
+                updated["type"] = item["type"]
+            if not updated["name"]:
+                errors["name"] = "name_required"
+            elif updated.get("relay_address") and not _valid_address(updated["relay_address"], True):
+                errors["relay_address"] = "invalid_address_channel"
+            if not errors:
+                platforms = {name: list(items) for name, items in self.config_entry.options[key].items()}
+                platforms[platform][index] = updated
+                return self._save(key, platforms)
+
+        fields = {name: field for name, field in _platform_schema(platform).items() if name != "type"}
+        schema = vol.Schema({vol.Required("name"): TextSelector(), **fields})
+        return self.async_show_form(
+            step_id="edit_item",
+            data_schema=self.add_suggested_values_to_schema(
+                schema, user_input if user_input is not None else _form_values(item)),
+            description_placeholders={"entity": f"{item['name']} ({item['address']})"},
+            errors=errors,
         )
