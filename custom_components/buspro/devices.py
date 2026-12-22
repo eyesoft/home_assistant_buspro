@@ -124,6 +124,7 @@ async def async_import_platform(hass: HomeAssistant, platform: str, items: list[
     The entry may not exist yet when the gateway itself is configured in YAML, so the entities are also
     applied when the entry is set up (see ``async_setup_entry``).
     """
+    _LOGGER.debug("YAML platform %s with %s entities", platform, len(items))
     if not hass.config_entries.async_entries(DOMAIN) and not hass.data.get(DATA_YAML_GATEWAY):
         _LOGGER.error(
             "Found '%s' entities for buspro in configuration.yaml, but the integration is not set up. Add the "

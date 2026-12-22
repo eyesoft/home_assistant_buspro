@@ -92,6 +92,9 @@ def add_entry(hass, options=None):
 async def setup_yaml(hass, yaml, entry=None):
     """Start Home Assistant like a real start: the YAML platforms and the config entry set up together."""
     entry = entry or add_entry(hass)
+    # The config entry sets up the entity platforms with the full configuration, as in a real start. Without
+    # it, whichever of the YAML and the entry sets up e.g. "sensor" first decides what config it gets.
+    hass.config_entries._hass_config = dict(yaml)
     results = await asyncio.gather(*(async_setup_component(hass, domain, {domain: items})
                                      for domain, items in yaml.items()))
     assert all(results)
@@ -208,6 +211,7 @@ async def test_gateway_in_yaml_is_imported_as_config_entry(hass, sent):
 
 
 async def test_yaml_gateway_and_yaml_platforms_together(hass, sent):
+    hass.config_entries._hass_config = {"light": [{"platform": DOMAIN, "devices": {"1.89.1": {"name": "Stue"}}}]}
     results = await asyncio.gather(
         async_setup_component(hass, DOMAIN, {DOMAIN: {"host": "127.0.0.1", "port": PORT}}),
         async_setup_component(hass, "light", {"light": [{
