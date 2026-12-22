@@ -301,10 +301,55 @@ async def test_entities_added_in_ui_can_be_removed(hass, sent):
 
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "remove_entity"})
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"entities": ["switch:0"]})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"entities": ["ui_entities|switch|0"]})
     assert result["type"] == "create_entry"
     await hass.async_block_till_done()
 
     assert [i["name"] for i in entry.options["ui_entities"]["switch"]] == ["Vifte"]
     assert hass.states.get("switch.vifte") is not None
     assert hass.states.get("switch.pumpe") is None or hass.states.get("switch.pumpe").state == "unavailable"
+
+
+async def test_imported_entity_can_be_edited_in_ui(hass, sent):
+    entry = add_entry(hass, {"entities": {
+        "light": [{"address": "1.89.1", "name": "Stue", "running_time": 0, "dimmable": True}],
+        "sensor": [{"address": "1.89", "name": "Stue temp", "type": "temperature", "device": None,
+                    "offset": "0", "scan_interval": "0"}]}})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "edit_entity"})
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"entity": "entities|sensor|0"})
+    assert result["step_id"] == "edit_item"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"name": "Stue temperatur", "offset": 1.5, "scan_interval": 0})
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+
+    stored = entry.options["entities"]["sensor"][0]
+    # Name and offset changed; address and type are kept.
+    assert (stored["name"], stored["offset"], stored["address"], stored["type"]) == (
+        "Stue temperatur", "1.5", "1.89", "temperature")
+    assert entry.options["entities"]["light"][0]["name"] == "Stue"
+    ents = er.async_get(hass)
+    # Same unique id, so it is the same entity.
+    assert ents.async_get("sensor.stue_temp") is not None
+    assert hass.states.get("sensor.stue_temp").attributes["friendly_name"].endswith("Stue temperatur")
+
+
+async def test_imported_entity_can_be_removed_in_ui(hass, sent):
+    entry = add_entry(hass, {"entities": {"switch": [
+        {"address": "1.5.1", "name": "Pumpe"}, {"address": "1.5.2", "name": "Vifte"}]}})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "remove_entity"})
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"entities": ["entities|switch|0"]})
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+
+    assert [i["name"] for i in entry.options["entities"]["switch"]] == ["Vifte"]
+    assert hass.states.get("switch.vifte").state != "unavailable"

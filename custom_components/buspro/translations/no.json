@@ -28,10 +28,11 @@
     "step": {
       "init": {
         "title": "Buspro-entiteter",
-        "description": "Legg til entiteter (lys, brytere, sensorer og termostater) her. Entiteter som er konfigurert i YAML vises ikke.",
+        "description": "Legg til, rediger og fjern entiteter (lys, brytere, sensorer og termostater).",
         "menu_options": {
           "add_entity": "Legg til entitet",
-          "remove_entity": "Fjern entitet"
+          "remove_entity": "Fjern entitet",
+          "edit_entity": "Rediger entitet"
         }
       },
       "add_entity": {
@@ -114,9 +115,31 @@
       },
       "remove_entity": {
         "title": "Fjern entitet",
-        "description": "Bare entiteter som er lagt til her kan fjernes. Entiteter fra YAML fjernes i YAML-filen.",
+        "description": "Velg entitetene du vil fjerne. En entitet som fortsatt står i configuration.yaml kommer tilbake ved neste omstart.",
         "data": {
           "entities": "Entiteter"
+        }
+      },
+      "edit_entity": {
+        "title": "Rediger entitet",
+        "description": "Velg entiteten du vil endre.",
+        "data": {
+          "entity": "Entitet"
+        }
+      },
+      "edit_item": {
+        "title": "Rediger entitet",
+        "description": "Endre {entity}. Adresse og type kan ikke endres; fjern entiteten og legg den til på nytt for det.",
+        "data": {
+          "name": "Navn",
+          "dimmable": "Dimbar",
+          "running_time": "Gangtid (sekunder, hvis ikke dimbar)",
+          "device_class": "Enhetsklasse",
+          "scan_interval": "Pollingintervall i sekunder (0 = av)",
+          "device": "Enhet",
+          "offset": "Offset",
+          "preset_modes": "Forhåndsvalg",
+          "relay_address": "Reléadresse"
         }
       }
     },
