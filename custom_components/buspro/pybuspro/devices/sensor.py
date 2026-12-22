@@ -46,7 +46,7 @@ class Sensor(Device):
             # payload[0] is the raw status byte (0xF8 = success). The old code compared it with an
             # enum member, which was never equal, so these responses never updated Home Assistant.
             if success_or_fail == SuccessOrFailure.Success.value[0]:
-                self._brightness = brightness_high + brightness_low
+                self._brightness = (brightness_high << 8) | brightness_low
             self._call_device_updated()
 
         elif telegram.operate_code == OperateCode.ReadSensorsInOneStatusResponse:
@@ -64,7 +64,7 @@ class Sensor(Device):
             self._sonic = telegram.payload[4]
             self._dry_contact_1_status = telegram.payload[5]
             self._dry_contact_2_status = telegram.payload[6]
-            self._brightness = brightness_high + brightness_low
+            self._brightness = (brightness_high << 8) | brightness_low
             self._call_device_updated()
 
         elif telegram.operate_code == OperateCode.BroadcastSensorStatusAutoResponse:
@@ -78,7 +78,7 @@ class Sensor(Device):
             self._sonic = telegram.payload[4]
             self._dry_contact_1_status = telegram.payload[5]
             self._dry_contact_2_status = telegram.payload[6]
-            self._brightness = brightness_high + brightness_low
+            self._brightness = (brightness_high << 8) | brightness_low
             self._call_device_updated()
 
         elif telegram.operate_code == OperateCode.ReadFloorHeatingStatusResponse:
