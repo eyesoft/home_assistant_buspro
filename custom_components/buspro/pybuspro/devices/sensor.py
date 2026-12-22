@@ -140,7 +140,7 @@ class Sensor(Device):
             rfhs = _ReadFloorHeatingStatus(self._buspro)
             rfhs.subnet_id, rfhs.device_id = self._device_address
             await rfhs.send()
-        elif self._device is not None and self._device == "dry_contact":
+        elif self._device == "dry_contact" or self._switch_number is not None:
             rdcs = _ReadDryContactStatus(self._buspro)
             rdcs.subnet_id, rdcs.device_id = self._device_address
             rdcs.switch_number = self._switch_number

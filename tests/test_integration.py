@@ -353,3 +353,19 @@ async def test_imported_entity_can_be_removed_in_ui(hass, sent):
 
     assert [i["name"] for i in entry.options["entities"]["switch"]] == ["Vifte"]
     assert hass.states.get("switch.vifte").state != "unavailable"
+
+async def test_dry_contact_polls_with_dry_contact_request(hass, sent):
+    from custom_components.buspro.pybuspro.devices.sensor import Sensor
+    await setup_yaml(hass, {"binary_sensor": [{
+        "platform": DOMAIN, "devices": [{"address": "1.74.2", "name": "Door", "type": "dry_contact"}]}]})
+    module = hass.data[DOMAIN]
+    sensor = Sensor(module.hdl, (1, 74), switch_number=2, name="Door")
+    sent.clear()
+    await sensor.read_sensor_status()
+    assert sent, "nothing was sent"
+    assert b"\x15\xce" in sent[-1]
+    assert sent[-1][25:-2] == bytes([1, 2])
+
+    # The answer carries the switch number in payload[1] and the status in payload[2].
+    sensor._telegram_received_cb(incoming(OperateCode.ReadDryContactStatusResponse, [0, 2, 1], source=(1, 74)))
+    assert sensor.switch_status is True
