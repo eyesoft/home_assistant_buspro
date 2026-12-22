@@ -10,5 +10,5 @@
   "loggers": ["custom_components.buspro"],
   "requirements": [],
   "single_config_entry": true,
-  "version": "1.7.0"
+  "version": "1.8.0-beta.1"
 }
