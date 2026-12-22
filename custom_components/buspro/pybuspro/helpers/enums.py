@@ -15,14 +15,18 @@ class DeviceType(Enum):
     SB_DLP2 = b'\x00\x86'         # DLP
     SB_DLP = b'\x00\x95'          # DLP
     SB_DLP_v2 = b'\x00\x9C'       # DLPv2
+    SB_DLP_v3 = b'\x00\xA0'       # DLP (HDL-MPL4.38)
     PyBusPro = b'\xFF\xFC'
     SmartHDLTest = b'\xFF\xFD'
     SetupTool = b'\xFF\xFE'
     SB_WS8M = b'\x01\x2B'         # 8 keys panel
     SB_CMS_8in1 = b'\x01\x35'     # 8i1
+    SB_DN_D0403 = b'\x02\x59'     # 4ch Dimmer (HDL-MD0403)
     SB_DN_DT0601 = b'\x02\x60'    # 6ch Dimmer
     HDL_MDT0601 = b'\x02\x6D'     # 6ch Dimmer ny type
     SB_DN_R0816 = b'\x01\xAC'     # Rele
+    SB_DN_R1216 = b'\x01\xAE'     # 12ch Rele (HDL-MR1216)
+    SB_DN_2Motor = b'\x02\xC1'    # 2ch Curtain controller (HDL-MW02)
     SB_DRY_4Z = b'\x00\x77'       # Dry contact
     HDL_MSP07M = b'\x01\x50'      # Sensors in One
 
@@ -73,6 +77,7 @@ class OperateCode(Enum):
     ReadStatusOfUniversalSwitch = b'\xE0\x18'
     ReadStatusOfUniversalSwitchResponse = b'\xE0\x19'
     BroadcastStatusOfUniversalSwitch = b'\xE0\x17'
+    BroadcastStatusOfCurtainSwitch = b'\xE3\xE4'
 
     BroadcastSensorStatusResponse = b'\x16\x44'
     ReadSensorStatus = b'\x16\x45'
@@ -112,7 +117,7 @@ class OperateCode(Enum):
     # b'\x1947'
     # INFO_IF_FROM_12in1__1 = b'\x16\x47'
     INFO_IF_FROM_RELE_10V = b'\xEF\xFF'
-    # b'\xF036'
+    BroadcastStatusOfSequence = b'\xF0\x36'
 
     QUERY_DLP_FROM_SETUP_TOOL_1 = b'\xE0\xE4'  # Ingen data sendes svar sendes sender
     RESPONSE_QUERY_DLP_FROM_SETUP_TOOL_1 = b'\xE0\xE5'
