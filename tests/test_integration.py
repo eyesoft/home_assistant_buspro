@@ -369,3 +369,16 @@ async def test_dry_contact_polls_with_dry_contact_request(hass, sent):
     # The answer carries the switch number in payload[1] and the status in payload[2].
     sensor._telegram_received_cb(incoming(OperateCode.ReadDryContactStatusResponse, [0, 2, 1], source=(1, 74)))
     assert sensor.switch_status is True
+
+async def test_illuminance_is_a_16_bit_value(hass, sent):
+    from custom_components.buspro.pybuspro.devices.sensor import Sensor
+    await setup_yaml(hass, {"sensor": [{
+        "platform": DOMAIN, "devices": [{"address": "1.74", "name": "Lux", "type": "illuminance"}]}]})
+    sensor = Sensor(hass.data[DOMAIN].hdl, (1, 74), name="Lux")
+    # 0x0102 = 258 lux, not 1 + 2.
+    sensor._telegram_received_cb(incoming(OperateCode.BroadcastSensorStatusResponse,
+                                          [40, 1, 2, 0, 0, 0, 0], source=(1, 74)))
+    assert sensor.brightness == 258
+    sensor._telegram_received_cb(incoming(OperateCode.ReadSensorStatusResponse,
+                                          [0xF8, 40, 3, 232, 0, 0, 0, 0], source=(1, 74)))
+    assert sensor.brightness == 1000
