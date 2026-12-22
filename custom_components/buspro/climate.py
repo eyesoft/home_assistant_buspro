@@ -1,39 +1,38 @@
-"""
-This component provides sensor support for Buspro.
-
-For more details about this platform, please refer to the documentation at
-https://home-assistant.io/components/...
-"""
+"""Climate (floor heating) support for HDL Buspro."""
 
 import logging
-from typing import Optional, List
+from typing import List, Optional
 
 import homeassistant.helpers.config_validation as cv
 import voluptuous as vol
+from awesomeversion import AwesomeVersion
 from homeassistant.components.climate import (
     PLATFORM_SCHEMA,
     ClimateEntity,
     ClimateEntityFeature,
-    HVACMode,
     HVACAction,
+    HVACMode,
 )
 from homeassistant.const import (
-    CONF_NAME,
-    CONF_DEVICES,
-    CONF_ADDRESS,
-    UnitOfTemperature,
     ATTR_TEMPERATURE,
+    CONF_ADDRESS,
+    CONF_DEVICES,
+    CONF_NAME,
+    UnitOfTemperature,
 )
-from homeassistant.core import callback
+from homeassistant.const import __version__ as HA_VERSION
 
-# from homeassistant.helpers.entity import Entity
-from ..buspro import DATA_BUSPRO
-# noinspection PyUnresolvedReferences
+from .entity import BusproEntity, get_module
+from .pybuspro.devices import Climate, Sensor
 from .pybuspro.devices.climate import ControlFloorHeatingStatus
-# noinspection PyUnresolvedReferences
 from .pybuspro.helpers.enums import OnOffStatus
 
 _LOGGER = logging.getLogger(__name__)
+
+# From Home Assistant 2026.11 the climate temperature properties have a "native_" prefix. The old
+# names still work until 2027.11 (with a warning), but are not accepted by the new base class
+# without one. Define whichever set the running version expects, so the integration works on both.
+_NATIVE_TEMPERATURE_NAMES = AwesomeVersion(HA_VERSION) >= AwesomeVersion("2026.11.0b0")
 
 PRESET_NONE = "none"
 PRESET_AWAY = "away"
@@ -72,13 +71,13 @@ PLATFORM_SCHEMA = PLATFORM_SCHEMA.extend({
 
 
 # noinspection PyUnusedLocal
-async def async_setup_platform(hass, config, async_add_entites, discovery_info=None):
-    """Set up Buspro switch devices."""
-    # noinspection PyUnresolvedReferences
-    from .pybuspro.devices import Climate
-    from .pybuspro.devices import Sensor
+async def async_setup_platform(hass, config, async_add_entities, discovery_info=None):
+    """Set up Buspro climate devices."""
+    module = get_module(hass)
+    if module is None:
+        return
 
-    hdl = hass.data[DATA_BUSPRO].hdl
+    hdl = module.hdl
     devices = []
 
     for device_config in config[CONF_DEVICES]:
@@ -89,7 +88,7 @@ async def async_setup_platform(hass, config, async_add_entites, discovery_info=N
         address2 = address.split('.')
         device_address = (int(address2[0]), int(address2[1]))
 
-        _LOGGER.debug("Adding climate '{}' with address {}".format(name, device_address))
+        _LOGGER.debug("Adding climate '%s' with address %s", name, device_address)
 
         climate = Climate(hdl, device_address, name)
 
@@ -103,177 +102,86 @@ async def async_setup_platform(hass, config, async_add_entites, discovery_info=N
 
         devices.append(BusproClimate(hass, climate, preset_modes, relay_sensor))
 
-    async_add_entites(devices)
+    async_add_entities(devices)
 
 
 # noinspection PyAbstractClass
-class BusproClimate(ClimateEntity):
-    """Representation of a Buspro switch."""
+class BusproClimate(BusproEntity, ClimateEntity):
+    """Representation of a Buspro floor heating thermostat."""
+
+    _attr_hvac_modes = [HVACMode.HEAT, HVACMode.OFF]
 
     def __init__(self, hass, device, preset_modes, relay_sensor):
-        self._hass = hass
-        self._device = device
-        self._target_temperature = self._device.target_temperature
-        self._is_on = self._device.is_on
+        super().__init__(hass, device)
         self._preset_modes = preset_modes
-        self._mode = self._device.mode  # 1/3/4
 
         self._relay_sensor = relay_sensor
         self._relay_sensor_is_on = None
         if self._relay_sensor is not None:
             self._relay_sensor_is_on = self._relay_sensor.single_channel_is_on
 
-        self._enable_turn_on_off_backwards_compatibility = False
-        self._attr_supported_features = ClimateEntityFeature.TARGET_TEMPERATURE | ClimateEntityFeature.PRESET_MODE | ClimateEntityFeature.TURN_OFF | ClimateEntityFeature.TURN_ON
+        features = (ClimateEntityFeature.TARGET_TEMPERATURE
+                    | ClimateEntityFeature.TURN_OFF
+                    | ClimateEntityFeature.TURN_ON)
+        if preset_modes:
+            features |= ClimateEntityFeature.PRESET_MODE
+        self._attr_supported_features = features
 
-        self.async_register_callbacks()
-
-    async def async_turn_off(self) -> None:
-        await self.async_set_hvac_mode(HVACMode.OFF)
-
-    async def async_turn_on(self) -> None:
-        await self.async_set_hvac_mode(HVACMode.HEAT)
-    
-    @callback
-    def async_register_callbacks(self):
-        """Register callbacks to update hass after device was changed."""
-
-        # noinspection PyUnusedLocal
-        async def after_update_callback(device):
-            """Call after device was updated."""
-            self._device = device
-            self._target_temperature = device.target_temperature
-            self._is_on = device.is_on
-            self._mode = device.mode
-
-            _LOGGER.debug(f"Device '{self._device.name}', " \
-                            f"IsOn: {self._is_on}, " \
-                            f"Mode: {self._device.mode}, " \
-                            f"TargetTemp: {self._device.target_temperature}")
-
-            if self._hass is not None:
-                self.async_write_ha_state()
-
-        async def after_relay_sensor_update_callback(device):
-            """Call after device was updated."""
-            self._relay_sensor_is_on = device.single_channel_is_on
-            self.async_write_ha_state()
-
-        self._device.register_device_updated_cb(after_update_callback)
+    async def async_added_to_hass(self) -> None:
+        """Register callbacks."""
+        await super().async_added_to_hass()
 
         if self._relay_sensor is not None:
-            self._relay_sensor.register_device_updated_cb(after_relay_sensor_update_callback)
+            self._relay_sensor.register_device_updated_cb(self._async_relay_updated)
+            self.async_on_remove(
+                lambda: self._relay_sensor.unregister_device_updated_cb(self._async_relay_updated))
 
-    @property
-    def should_poll(self):
-        """No polling needed within Buspro."""
-        return False
-
-    @property
-    def name(self):
-        """Return the display name of this light."""
-        return self._device.name
-
-    @property
-    def available(self):
-        """Return True if entity is available."""
-        return self._hass.data[DATA_BUSPRO].connected
-
-    @property
-    def temperature_unit(self):
-        """Return the unit of measurement."""
-        return UnitOfTemperature.CELSIUS
-
-    @property
-    def current_temperature(self):
-        """Return the current temperature."""
-        return self._device.temperature
-
-    @property
-    def target_temperature(self):
-        """Return the temperature we try to reach."""
-        target_temperature = self._target_temperature
-        if target_temperature is None:
-            target_temperature = self._device.target_temperature
-
-        return target_temperature
-
-    @property
-    def preset_mode(self) -> Optional[str]:
-        """Return the current preset mode, e.g., home, away, temp.
-        """
-        if self._mode not in list(HDL_TO_HA_PRESET):
-            return PRESET_NONE
-        return HDL_TO_HA_PRESET[self._mode]
-
-    @property
-    def preset_modes(self) -> Optional[List[str]]:
-        """Return a list of available preset modes.
-        Requires SUPPORT_PRESET_MODE.
-        """
-        if len(self._preset_modes) == 0:
-            return None
-
-        keys = HA_PRESET_TO_HDL.keys() & self._preset_modes
-        ha_preset_to_hdl_configured = {k:HA_PRESET_TO_HDL[k] for k in keys}
-        return list(ha_preset_to_hdl_configured)
-
-    async def async_set_preset_mode(self, preset_mode: str) -> None:
-        """Set new preset mode."""
-        if preset_mode not in list(HA_PRESET_TO_HDL):
-            preset_mode = PRESET_NONE
-        mode = HA_PRESET_TO_HDL[preset_mode]
-
-        _LOGGER.debug(f"Setting preset mode to '{preset_mode}' ({mode}) for device '{self._device.name}'")
-
-        climate_control = ControlFloorHeatingStatus()
-        climate_control.mode = mode
-
-        await self._device.control_heating_status(climate_control)
+    async def _async_relay_updated(self, device) -> None:
+        """Called when the relay that tells whether the floor is being heated changes."""
+        self._relay_sensor_is_on = device.single_channel_is_on
         self.async_write_ha_state()
 
-    @property
-    def hvac_action(self) -> Optional[str]:
-        """Return current action ie. heating, idle, off."""
-        if self._is_on:
-            if self._relay_sensor_is_on is None:
-                return HVACAction.Heat
-            else:
-                if self._relay_sensor_is_on:
-                    return HVACAction.HEATING
-                else:
-                    return HVACAction.IDLE
-        else:
-            return HVACAction.OFF
+    def _handle_device_update(self, device) -> None:
+        _LOGGER.debug("Device '%s', IsOn: %s, Mode: %s, TargetTemp: %s",
+                      device.name, device.is_on, device.mode, device.target_temperature)
 
-    @property
-    def hvac_mode(self) -> Optional[str]:
-        """Return current operation ie. heat, cool, idle."""
-        if self._is_on:
-            return HVACMode.HEAT
-        else:
-            return HVACMode.OFF
+    # Temperature properties. The names depend on the Home Assistant version, see above.
+    def _current_temperature(self) -> Optional[float]:
+        return self._device.temperature
 
-    @property
-    def hvac_modes(self) -> Optional[List[str]]:
-        """Return the list of available operation modes."""
-        return [HVACMode.HEAT, HVACMode.OFF]
+    def _target_temperature(self) -> Optional[float]:
+        return self._device.target_temperature
 
-    async def async_set_hvac_mode(self, hvac_mode: str) -> None:
-        """Set operation mode."""
-        if hvac_mode == HVACMode.OFF:
-            climate_control = ControlFloorHeatingStatus()
-            climate_control.status = OnOffStatus.OFF.value
-            await self._device.control_heating_status(climate_control)
-            self.async_write_ha_state()
-        elif hvac_mode == HVACMode.HEAT:
-            climate_control = ControlFloorHeatingStatus()
-            climate_control.status = OnOffStatus.ON.value
-            await self._device.control_heating_status(climate_control)
-            self.async_write_ha_state()
-        else:
-            _LOGGER.error("Unrecognized hvac mode: %s", hvac_mode)
-            return
+    if _NATIVE_TEMPERATURE_NAMES:
+        @property
+        def native_temperature_unit(self):
+            """Return the unit of measurement."""
+            return UnitOfTemperature.CELSIUS
+
+        @property
+        def native_current_temperature(self):
+            """Return the current temperature."""
+            return self._current_temperature()
+
+        @property
+        def native_target_temperature(self):
+            """Return the temperature we try to reach."""
+            return self._target_temperature()
+    else:
+        @property
+        def temperature_unit(self):
+            """Return the unit of measurement."""
+            return UnitOfTemperature.CELSIUS
+
+        @property
+        def current_temperature(self):
+            """Return the current temperature."""
+            return self._current_temperature()
+
+        @property
+        def target_temperature(self):
+            """Return the temperature we try to reach."""
+            return self._target_temperature()
 
     @property
     def target_temperature_step(self):
@@ -281,25 +189,79 @@ class BusproClimate(ClimateEntity):
         return 1
 
     @property
-    def unique_id(self):
-        """Return the unique id."""
-        return self._device.device_identifier
+    def preset_mode(self) -> Optional[str]:
+        """Return the current preset mode."""
+        return HDL_TO_HA_PRESET.get(self._device.mode, PRESET_NONE)
+
+    @property
+    def preset_modes(self) -> Optional[List[str]]:
+        """Return a list of available preset modes."""
+        if len(self._preset_modes) == 0:
+            return None
+
+        return [preset for preset in HA_PRESET_TO_HDL if preset in self._preset_modes]
+
+    async def async_set_preset_mode(self, preset_mode: str) -> None:
+        """Set new preset mode."""
+        if preset_mode not in HA_PRESET_TO_HDL:
+            preset_mode = PRESET_NONE
+        mode = HA_PRESET_TO_HDL[preset_mode]
+
+        _LOGGER.debug("Setting preset mode to '%s' (%s) for device '%s'", preset_mode, mode, self._device.name)
+
+        climate_control = ControlFloorHeatingStatus()
+        climate_control.mode = mode
+
+        await self._device.control_heating_status(climate_control)
+
+    @property
+    def hvac_action(self) -> Optional[HVACAction]:
+        """Return current action ie. heating, idle, off."""
+        if not self._device.is_on:
+            return HVACAction.OFF
+        if self._relay_sensor_is_on is None or self._relay_sensor_is_on:
+            return HVACAction.HEATING
+        return HVACAction.IDLE
+
+    @property
+    def hvac_mode(self) -> Optional[HVACMode]:
+        """Return current operation ie. heat, off."""
+        return HVACMode.HEAT if self._device.is_on else HVACMode.OFF
+
+    async def async_turn_off(self) -> None:
+        await self.async_set_hvac_mode(HVACMode.OFF)
+
+    async def async_turn_on(self) -> None:
+        await self.async_set_hvac_mode(HVACMode.HEAT)
+
+    async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
+        """Set operation mode."""
+        if hvac_mode == HVACMode.OFF:
+            status = OnOffStatus.OFF.value
+        elif hvac_mode == HVACMode.HEAT:
+            status = OnOffStatus.ON.value
+        else:
+            _LOGGER.error("Unrecognized hvac mode: %s", hvac_mode)
+            return
+
+        climate_control = ControlFloorHeatingStatus()
+        climate_control.status = status
+        await self._device.control_heating_status(climate_control)
 
     async def async_set_temperature(self, **kwargs):
-        """Set new target temperature."""
+        """Set new target temperature for the active preset."""
         temperature = kwargs.get(ATTR_TEMPERATURE)
         if temperature is None:
             return
 
         climate_control = ControlFloorHeatingStatus()
-        preset = HDL_TO_HA_PRESET[self._mode]
+        # The timer mode (5) and an unknown mode are treated as normal.
+        preset = HDL_TO_HA_PRESET.get(self._device.mode, PRESET_NONE)
         target_temperature = int(temperature)
 
-        _LOGGER.debug(f"Setting '{preset}' temperature to {target_temperature}")
+        _LOGGER.debug("Setting '%s' temperature to %s", preset, target_temperature)
 
-        if preset == PRESET_NONE:
-            climate_control.normal_temperature = target_temperature
-        elif preset == PRESET_HOME:
+        if preset == PRESET_HOME:
             climate_control.day_temperature = target_temperature
         elif preset == PRESET_SLEEP:
             climate_control.night_temperature = target_temperature
@@ -309,4 +271,3 @@ class BusproClimate(ClimateEntity):
             climate_control.normal_temperature = target_temperature
 
         await self._device.control_heating_status(climate_control)
-        self.async_write_ha_state()

@@ -1,9 +1,17 @@
 import asyncio
+import time
 
 from .control import _ReadFloorHeatingStatus, _ControlFloorHeatingStatus
 from .device import Device
 from ..helpers.enums import *
 from ..helpers.generics import Generics
+
+# How long a pending change waits for the device to report its current settings.
+PENDING_CONTROL_TIMEOUT_SECONDS = 10
+
+_CONTROL_FIELDS = (
+    'temperature_type', 'status', 'mode', 'normal_temperature', 'day_temperature', 'night_temperature',
+    'away_temperature')
 
 
 class ControlFloorHeatingStatus:
@@ -33,6 +41,10 @@ class Climate(Device):
         self._night_temperature = None
         self._away_temperature = None
 
+        # Changes requested by the user, applied when the device has reported its current settings.
+        self._pending_control = None
+        self._pending_control_time = 0.0
+
         self.register_telegram_received_cb(self._telegram_received_cb)
         self._call_read_current_heating_status(run_from_init=True)
 
@@ -47,9 +59,10 @@ class Climate(Device):
             self._night_temperature = telegram.payload[6]
             self._away_temperature = telegram.payload[7]
             self._call_device_updated()
+            self._apply_pending_control(telegram)
 
         elif telegram.operate_code == OperateCode.ControlFloorHeatingStatusResponse:
-            success_or_fail = telegram.payload[0]
+            # payload[0] is the success/failure byte
             self._temperature_type = telegram.payload[1]
             self._status = telegram.payload[2]
             self._mode = telegram.payload[3]
@@ -58,9 +71,6 @@ class Climate(Device):
             self._night_temperature = telegram.payload[6]
             self._away_temperature = telegram.payload[7]
             self._call_device_updated()
-
-            if success_or_fail == SuccessOrFailure.Success:
-                self._call_device_updated()
 
         elif telegram.operate_code == OperateCode.BroadcastTemperatureResponse:
             # channel_number = telegram.payload[0]
@@ -72,63 +82,51 @@ class Climate(Device):
         rfhs.subnet_id, rfhs.device_id = self._device_address
         await rfhs.send()
 
-    def _telegram_received_control_heating_status_cb(self, telegram, floor_heating_status):
+    def _apply_pending_control(self, telegram):
+        """Send the pending change, merged with the settings the device just reported."""
+        pending = self._pending_control
+        self._pending_control = None
+        if pending is None:
+            return
+        if time.monotonic() - self._pending_control_time > PENDING_CONTROL_TIMEOUT_SECONDS:
+            # The request is stale (the earlier response was lost); never send an old command.
+            return
 
-        if telegram.operate_code == OperateCode.ReadFloorHeatingStatusResponse:
-            self.unregister_telegram_received_cb(
-                self._telegram_received_control_heating_status_cb, floor_heating_status)
+        payload = telegram.payload
+        reported = {
+            'temperature_type': payload[0],
+            'status': payload[2],
+            'mode': payload[3],
+            'normal_temperature': payload[4],
+            'day_temperature': payload[5],
+            'night_temperature': payload[6],
+            'away_temperature': payload[7],
+        }
 
-            temperature_type = telegram.payload[0]
-            # current_temperature = telegram.payload[1]
-            status = telegram.payload[2]
-            mode = telegram.payload[3]
-            normal_temperature = telegram.payload[4]
-            day_temperature = telegram.payload[5]
-            night_temperature = telegram.payload[6]
-            away_temperature = telegram.payload[7]
+        cfhs = _ControlFloorHeatingStatus(self._buspro)
+        cfhs.subnet_id, cfhs.device_id = self._device_address
+        for field in _CONTROL_FIELDS:
+            value = getattr(pending, field, None)
+            setattr(cfhs, field, reported[field] if value is None else value)
 
-            if hasattr(floor_heating_status, 'temperature_type'):
-                if floor_heating_status.temperature_type is not None:
-                    temperature_type = floor_heating_status.temperature_type
-            if hasattr(floor_heating_status, 'status'):
-                if floor_heating_status.status is not None:
-                    status = floor_heating_status.status
-            if hasattr(floor_heating_status, 'mode'):
-                if floor_heating_status.mode is not None:
-                    mode = floor_heating_status.mode
-            if hasattr(floor_heating_status, 'normal_temperature'):
-                if floor_heating_status.normal_temperature is not None:
-                    normal_temperature = floor_heating_status.normal_temperature
-            if hasattr(floor_heating_status, 'day_temperature'):
-                if floor_heating_status.day_temperature is not None:
-                    day_temperature = floor_heating_status.day_temperature
-            if hasattr(floor_heating_status, 'night_temperature'):
-                if floor_heating_status.night_temperature is not None:
-                    night_temperature = floor_heating_status.night_temperature
-            if hasattr(floor_heating_status, 'away_temperature'):
-                if floor_heating_status.away_temperature is not None:
-                    away_temperature = floor_heating_status.away_temperature
-
-            cfhs_ = _ControlFloorHeatingStatus(self._buspro)
-            cfhs_.subnet_id, cfhs_.device_id = self._device_address
-            cfhs_.temperature_type = temperature_type
-            cfhs_.status = status
-            cfhs_.mode = mode
-            cfhs_.normal_temperature = normal_temperature
-            cfhs_.day_temperature = day_temperature
-            cfhs_.night_temperature = night_temperature
-            cfhs_.away_temperature = away_temperature
-
-            async def send_control_floor_heating_status(cfhs__):
-                await cfhs__.send()
-
-            asyncio.ensure_future(send_control_floor_heating_status(cfhs_), loop=self._buspro.loop)
+        self._buspro.create_task(cfhs.send())
 
     async def control_heating_status(self, floor_heating_status: ControlFloorHeatingStatus):
-        self.register_telegram_received_cb(self._telegram_received_control_heating_status_cb, floor_heating_status)
-        rfhs = _ReadFloorHeatingStatus(self._buspro)
-        rfhs.subnet_id, rfhs.device_id = self._device_address
-        await rfhs.send()
+        """Change one or more settings. Fields left as None keep the device's current value.
+
+        The device only accepts the full set of settings, so the current settings are read first and the
+        change is sent when they arrive. Changes requested within the timeout are merged."""
+        now = time.monotonic()
+        if self._pending_control is not None and now - self._pending_control_time <= PENDING_CONTROL_TIMEOUT_SECONDS:
+            for field in _CONTROL_FIELDS:
+                value = getattr(floor_heating_status, field, None)
+                if value is not None:
+                    setattr(self._pending_control, field, value)
+        else:
+            self._pending_control = floor_heating_status
+        self._pending_control_time = now
+
+        await self.read_heating_status()
 
     def _call_read_current_heating_status(self, run_from_init=False):
 
@@ -136,11 +134,9 @@ class Climate(Device):
             if run_from_init:
                 await asyncio.sleep(5)
 
-            rfhs = _ReadFloorHeatingStatus(self._buspro)
-            rfhs.subnet_id, rfhs.device_id = self._device_address
-            await rfhs.send()
+            await self.read_heating_status()
 
-        asyncio.ensure_future(read_current_heating_status(), loop=self._buspro.loop)
+        self._buspro.create_task(read_current_heating_status())
 
     @property
     def unit_of_measurement(self):

@@ -43,9 +43,11 @@ class Sensor(Device):
             self._sonic = telegram.payload[5]
             self._dry_contact_1_status = telegram.payload[6]
             self._dry_contact_2_status = telegram.payload[7]
-            if success_or_fail == SuccessOrFailure.Success:
+            # payload[0] is the raw status byte (0xF8 = success). The old code compared it with an
+            # enum member, which was never equal, so these responses never updated Home Assistant.
+            if success_or_fail == SuccessOrFailure.Success.value[0]:
                 self._brightness = brightness_high + brightness_low
-                self._call_device_updated()
+            self._call_device_updated()
 
         elif telegram.operate_code == OperateCode.ReadSensorsInOneStatusResponse:
             self._current_temperature = telegram.payload[1]
@@ -109,18 +111,18 @@ class Sensor(Device):
                 self._call_device_updated()
 
         elif telegram.operate_code == OperateCode.ReadStatusOfChannelsResponse:
-            if self._channel_number <= telegram.payload[0]:
+            if self._channel_number is not None and self._channel_number <= telegram.payload[0]:
                 self._channel_status = telegram.payload[self._channel_number]
                 self._call_device_updated()
 
         elif telegram.operate_code == OperateCode.SingleChannelControlResponse:
-            if self._channel_number == telegram.payload[0]:
+            if self._channel_number is not None and self._channel_number == telegram.payload[0]:
                 # if telegram.payload[1] == SuccessOrFailure.Success::
                 self._channel_status = telegram.payload[2]
                 self._call_device_updated()
 
         elif telegram.operate_code == OperateCode.ReadDryContactStatusResponse:
-            if self._switch_number == telegram.payload[1]:
+            if self._switch_number is not None and self._switch_number == telegram.payload[1]:
                 self._switch_status = telegram.payload[2]
                 self._call_device_updated()
 
@@ -154,8 +156,9 @@ class Sensor(Device):
 
     @property
     def temperature(self):
+        """Temperature in degrees Celsius, or None if no reading has been received yet."""
         if self._current_temperature is None:
-            return 0
+            return None
         if self._device is not None and self._device == "dlp":
             return self._current_temperature
         if self._device is not None and self._device == "12in1":
@@ -164,8 +167,7 @@ class Sensor(Device):
 
     @property
     def brightness(self):
-        if self._brightness is None:
-            return 0
+        """Illuminance, or None if no reading has been received yet."""
         return self._brightness
 
     @property
@@ -221,4 +223,4 @@ class Sensor(Device):
                 await asyncio.sleep(5)
             await self.read_sensor_status()
 
-        asyncio.ensure_future(read_current_status_of_sensor(), loop=self._buspro.loop)
+        self._buspro.create_task(read_current_status_of_sensor())

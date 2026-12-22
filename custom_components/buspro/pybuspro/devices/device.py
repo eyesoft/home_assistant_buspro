@@ -28,11 +28,15 @@ class Device(object):
 
     def unregister_device_updated_cb(self, device_updated_cb):
         """Unregister device updated callback."""
-        self.device_updated_cbs.remove(device_updated_cb)
+        if device_updated_cb in self.device_updated_cbs:
+            self.device_updated_cbs.remove(device_updated_cb)
 
     async def _device_updated(self):
-        for device_updated_cb in self.device_updated_cbs:
-            await device_updated_cb(self)
+        for device_updated_cb in list(self.device_updated_cbs):
+            try:
+                await device_updated_cb(self)
+            except Exception:  # noqa: BLE001
+                self._buspro.logger.exception("Error in device updated callback for '%s'", self._name)
 
     async def _send_telegram(self, telegram):
         await self._buspro.network_interface.send_telegram(telegram)
@@ -41,7 +45,7 @@ class Device(object):
     #     await self._buspro.network_interface.send_control(control)
 
     def _call_device_updated(self):
-        asyncio.ensure_future(self._device_updated(), loop=self._buspro.loop)
+        self._buspro.create_task(self._device_updated())
 
     def _call_read_current_status_of_channels(self, run_from_init=False):
 
@@ -54,4 +58,4 @@ class Device(object):
 
             await read_status_of_channels.send()
 
-        asyncio.ensure_future(read_current_state_of_channels(), loop=self._buspro.loop)
+        self._buspro.create_task(read_current_state_of_channels())
