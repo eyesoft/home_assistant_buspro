@@ -28,6 +28,18 @@ Go to Settings > Devices & services > Buspro > Configure, choose *Add entity* an
 
 Entities added in the user interface are kept apart from the YAML import, so they are never replaced by it. While a platform is still in `configuration.yaml`, the YAML replaces the imported entities of that platform at every start, so changes and removals of those are undone; remove the platform from the YAML to manage them in the user interface.
 
+### Removing the YAML configuration
+
+Once the entities have been imported, the YAML is no longer needed. To move over to managing everything in the user interface:
+
+1. Restart Home Assistant once with this version and check that all entities and devices look right.
+2. Keep a copy of your YAML files (for example `lights.yaml`) before deleting anything.
+3. Remove one platform at a time (`light:`, `switch:`, ...) from `configuration.yaml`, restart, and check that the entities are still there. Remove the `buspro:` gateway block last.
+
+Entity IDs, history and devices are kept, because the unique IDs are based on the addresses. From then on, use Settings > Devices & services > Buspro > Configure to add, edit and remove entities.
+
+You can put the YAML back at any time. It is imported again at the next start and replaces the imported entities of that platform with what is in the file, so edits and removals you made to imported entities in the user interface are overwritten, and removed ones come back. Entities added in the user interface are not affected.
+
 ## Configuration
 
 #### Light platform
